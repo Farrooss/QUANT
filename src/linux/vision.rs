@@ -296,7 +296,7 @@ impl Writer {
         let run = agreed && self.pending.is_none() && !self.input.trim().is_empty();
         let enter =
             edit.has_focus() && ui.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Enter));
-        if ui
+        if ui.horizontal(|ui| ui
             .add_enabled(
                 run,
                 Button::new(
@@ -305,10 +305,10 @@ impl Writer {
                     } else {
                         tr(en, "Přeložit", "Translate")
                     })
-                    .strong(),
-                )
+                    .color(super::BG).family(super::bold_family()),
+                ).fill(super::ACCENT)
                 .min_size(vec2(width, 34.)),
-            )
+            )).inner
             .clicked()
             || (run && enter)
         {
@@ -331,11 +331,11 @@ impl Writer {
         }
         if !self.value.is_empty() {
             ui.add(Label::new(RichText::new(&self.value).color(ACCENT)).wrap());
-            if ui
+            if ui.horizontal(|ui| ui
                 .add(
                     Button::new(tr(en, "Kopírovat překlad", "Copy translation"))
                         .min_size(vec2(width, 34.)),
-                )
+                )).inner
                 .clicked()
             {
                 ui.ctx().copy_text(self.value.clone());
@@ -1315,26 +1315,26 @@ impl Panel {
             if file_mode && self.job.is_none() {
                 let dropped = ui.input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone()));
                 let clicked = if self.file.is_none() {
-                    ui.add(
+                    ui.horizontal(|ui| ui.add(
                         Button::new(t(
                             "Vyber nebo přetáhni snímek",
                             "Choose or drop a screenshot",
                         ))
                         .min_size(vec2(width, 48.)),
-                    )
+                    )).inner
                     .clicked()
                 } else {
                     false
                 };
                 if self.file.is_none()
-                    && ui
+                    && ui.horizontal(|ui| ui
                         .add(
                             Button::new(t(
                                 "Vložit snímek ze schránky",
                                 "Paste screenshot from clipboard",
                             ))
                             .min_size(vec2(width, 34.)),
-                        )
+                        )).inner
                         .clicked()
                 {
                     self.clear();
@@ -1401,13 +1401,13 @@ impl Panel {
                             }
                         }
                     }
-                } else if ui
+                } else if ui.horizontal(|ui| ui
                     .add(
                         Button::new(
-                            RichText::new(t("Vyfotit obrazovku", "Capture screen")).strong(),
-                        )
+                            RichText::new(t("Vyfotit obrazovku", "Capture screen")).color(super::BG).family(super::bold_family()),
+                        ).fill(super::ACCENT)
                         .min_size(vec2(width, 38.)),
-                    )
+                    )).inner
                     .clicked()
                 {
                     self.due =

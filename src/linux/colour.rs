@@ -568,6 +568,7 @@ impl Panel {
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut self.name)
+                    .margin(eframe::egui::Margin::symmetric(9, 7))
                     .desired_width(160.)
                     .hint_text(t("Název profilu", "Profile name")),
             );

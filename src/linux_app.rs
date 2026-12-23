@@ -190,6 +190,8 @@ struct Tool {
     kind: String,
     category: String,
     #[serde(default)]
+    group: String,
+    #[serde(default)]
     tags: String,
     #[serde(default)]
     options: Option<BTreeMap<String, String>>,
@@ -226,6 +228,44 @@ fn catalog(en: bool) -> Vec<Tool> {
 
 /// Every tool in the shared catalog has a Linux implementation. A new kind
 /// added on Windows stays visible here and says that it is not ported yet.
+/// The desktop's own sans-serif font, regular and bold, with egui's built-in
+/// fonts behind it. Hack is last because it has the arrows the others lack.
+fn fonts(ctx: &Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let mut names = fonts.families[&egui::FontFamily::Proportional].clone();
+    names.push("Hack".into());
+    for (family, name, style) in [
+        (egui::FontFamily::Proportional, "regular", "regular"),
+        (egui::FontFamily::Name("bold".into()), "bold", "semibold"),
+    ] {
+        let mut names = names.clone();
+        if let Some(data) = system_font(style) {
+            fonts.font_data.insert(name.into(), data.into());
+            names.insert(0, name.into());
+        }
+        fonts.families.insert(family, names);
+    }
+    ctx.set_fonts(fonts);
+}
+
+fn system_font(style: &str) -> Option<egui::FontData> {
+    let out = engine::hidden(Command::new("fc-match"))
+        .args(["-f", "%{index}\n%{file}"])
+        .arg(format!("Inter,Noto Sans,DejaVu Sans,sans-serif:{style}"))
+        .output()
+        .ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let (index, file) = text.split_once('\n')?;
+    // The high bits name an instance of a variable font.
+    let index = index.parse::<u32>().ok()? & 0xffff;
+    let bytes = fs::read(file).ok()?;
+    // egui panics on fonts it cannot parse.
+    ab_glyph::FontRef::try_from_slice_and_index(&bytes, index).ok()?;
+    let mut data = egui::FontData::from_owned(bytes);
+    data.index = index;
+    Some(data)
+}
+
 fn supported(t: &Tool) -> bool {
     matches!(
         t.kind.as_str(),
@@ -268,6 +308,47 @@ fn matches_query(t: &Tool, q: &str) -> bool {
     }
     let text = fold(&format!("{} {} {}", t.title, t.tags, t.sub));
     q.split_whitespace().all(|w| text.contains(&fold(w)))
+}
+
+/// Same category colours as the Windows app.
+fn group_tint(group: &str) -> Color32 {
+    match group {
+        "audio" => Color32::from_rgb(240, 185, 119),
+        "video" => Color32::from_rgb(133, 188, 255),
+        "utils" => ACCENT,
+        _ => Color32::from_rgb(190, 170, 255),
+    }
+}
+
+/// Main tools first, in the same order as the Windows app.
+fn rank(id: &str) -> u8 {
+    match id {
+        "capture" | "clipping" | "narration" => 0,
+        "voice" | "wifimic" | "wificam" | "touchpad" | "clipboard" | "second" | "ocr"
+        | "speaker" | "translate" => 1,
+        "disk" | "uninstall" | "sorter" | "filelink" | "clicker" | "screenshot" | "mixer"
+        | "microphone" | "phone" | "display" => 2,
+        _ => 3,
+    }
+}
+
+/// One line of text that ends in "…" when it does not fit.
+fn line(ui: &Ui, left_center: egui::Pos2, width: f32, text: &str, font: FontId, col: Color32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, col);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.));
+    let galley = ui.painter().layout_job(job);
+    let pos = left_center - vec2(0., galley.size().y / 2.);
+    ui.painter().galley(pos, galley, col);
+}
+
+fn bold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("bold".into())
+}
+
+fn bold(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text)
+        .font(FontId::new(size, egui::FontFamily::Name("bold".into())))
+        .color(TEXT)
 }
 
 fn paint([r, g, b]: [u8; 3]) -> Color32 {
@@ -668,7 +749,7 @@ fn setup(ctx: &Context) {
     v.panel_fill = BG;
     v.extreme_bg_color = FIELD;
     v.faint_bg_color = FIELD;
-    v.selection.bg_fill = Color32::from_gray(72);
+    v.selection.bg_fill = Color32::from_rgb(31, 74, 55);
     v.selection.stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.inactive.weak_bg_fill = FIELD;
     v.widgets.inactive.bg_fill = FIELD;
@@ -686,10 +767,22 @@ fn setup(ctx: &Context) {
         &mut v.widgets.open,
         &mut v.widgets.noninteractive,
     ] {
-        w.corner_radius = egui::CornerRadius::same(8);
+        w.corner_radius = egui::CornerRadius::same(9);
         w.expansion = 0.;
     }
+    // Slider rails and check boxes have to stand out from the panel.
+    v.slider_trailing_fill = true;
+    v.widgets.inactive.bg_fill = Color32::from_rgb(52, 52, 61);
+    v.widgets.hovered.bg_fill = Color32::from_rgb(66, 66, 77);
     v.hyperlink_color = TEXT;
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        FontId::proportional(14.),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        FontId::proportional(14.),
+    );
     style.spacing.item_spacing = vec2(8., 8.);
     style.spacing.button_padding = vec2(10., 6.);
     style.spacing.interact_size.y = 32.;
@@ -710,14 +803,7 @@ fn setup(ctx: &Context) {
     scroll.active_handle_opacity = 0.65;
     scroll.interact_handle_opacity = 1.0;
     ctx.set_style(style);
-    // The default text font has no arrows, the bundled monospace one does.
-    let mut fonts = egui::FontDefinitions::default();
-    fonts
-        .families
-        .get_mut(&egui::FontFamily::Proportional)
-        .unwrap()
-        .push("Hack".into());
-    ctx.set_fonts(fonts);
+    fonts(ctx);
 }
 
 fn icons(ctx: &Context) -> HashMap<String, TextureHandle> {
@@ -1006,140 +1092,282 @@ impl LinuxApp {
     // -----------------------------------------------------------------------
     // Chrome
 
-    fn top_bar(&mut self, ctx: &Context) {
-        egui::TopBottomPanel::top("top")
-            .frame(
-                Frame::new()
-                    .fill(PANEL)
-                    .inner_margin(Margin::symmetric(14, 8)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if let Some(tex) = self.icons.get("brand") {
-                        ui.add(egui::Image::new((tex.id(), vec2(24., 24.))));
-                    }
-                    ui.label(RichText::new("QUANT").size(18.).strong().color(TEXT));
-                    ui.label(
-                        RichText::new(tr(self.p.en, "Linux", "Linux"))
-                            .size(11.)
-                            .color(MUTED),
-                    );
-                    ui.add_space(18.);
-                    for (page, cs, en_s) in [
-                        (Page::Tools, "Nástroje", "Tools"),
-                        (Page::Library, "Knihovna", "Library"),
-                        (Page::Settings, "Nastavení", "Settings"),
-                    ] {
-                        if ui
-                            .selectable_label(self.page == page, tr(self.p.en, cs, en_s))
-                            .clicked()
-                        {
-                            self.page = page;
-                            if page == Page::Library {
-                                self.refresh_library();
-                            }
-                            if page == Page::Settings {
-                                self.folder_edit = self.p.folder.to_string_lossy().into_owned();
-                            }
-                        }
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if self.p.en { "Čeština" } else { "English" };
-                        if ui.button(label).clicked() {
-                            self.set_language(!self.p.en);
-                        }
-                    });
-                });
-            });
-    }
-
-    fn sidebar(&mut self, ctx: &Context) {
+    fn navigation(&mut self, ctx: &Context) {
         let en = self.p.en;
-        egui::SidePanel::left("tools")
-            .exact_width(330.)
+        let narrow = ctx.screen_rect().width() < 760.;
+        egui::SidePanel::left("navigation")
+            // Tiling desktops often give the window half a screen or less.
+            .exact_width(if narrow { 66. } else { 190. })
             .resizable(false)
             .frame(
                 Frame::new()
                     .fill(PANEL)
-                    .inner_margin(Margin::symmetric(12, 10)),
+                    .inner_margin(Margin::symmetric(if narrow { 10 } else { 13 }, 16)),
             )
             .show(ctx, |ui| {
-                ui.add(
-                    TextEdit::singleline(&mut self.search)
-                        .hint_text(tr(en, "Hledat nástroj…", "Search tools…"))
-                        .margin(Margin::symmetric(8, 6))
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(4.);
-                ui.horizontal_wrapped(|ui| {
-                    for (cat, cs, es) in [
-                        (Category::All, "Vše", "All"),
-                        (Category::Online, "Online", "Online"),
-                        (Category::Media, "Média", "Media"),
-                        (Category::Images, "Obrázky", "Images"),
-                        (Category::Other, "Další", "Other"),
-                        (Category::Favorites, "Oblíbené", "Favorites"),
+                ui.horizontal(|ui| {
+                    ui.add_space(if narrow { 0. } else { 8. });
+                    if let Some(tex) = self.icons.get("brand") {
+                        ui.add(egui::Image::new((tex.id(), vec2(28., 28.))));
+                    }
+                    if !narrow {
+                        ui.label(bold("QUANT", 21.));
+                    }
+                });
+                ui.add_space(14.);
+                ui.spacing_mut().item_spacing.y = 5.;
+                let tools = self.page == Page::Tools;
+                let favorites = self.category == Category::Favorites;
+                if self.nav(ui, "tools", tr(en, "Nástroje", "Tools"), tools && !favorites) {
+                    self.browse(if favorites { Category::All } else { self.category });
+                }
+                if self.nav(ui, "favorites", tr(en, "Oblíbené", "Favorites"), tools && favorites) {
+                    self.browse(Category::Favorites);
+                }
+                if self.nav(
+                    ui,
+                    "library",
+                    tr(en, "Knihovna", "Library"),
+                    self.page == Page::Library,
+                ) {
+                    self.page = Page::Library;
+                    self.refresh_library();
+                }
+                if self.nav(ui, "folder", tr(en, "Výstup", "Output"), false) {
+                    let _ = fs::create_dir_all(&self.p.folder);
+                    if let Err(e) = system::explore(&self.p.folder, false) {
+                        self.notice = human_error(en, &e);
+                    }
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    if self.nav(ui, "language", if en { "Čeština" } else { "English" }, false) {
+                        self.set_language(!en);
+                    }
+                    if self.nav(
+                        ui,
+                        "settings",
+                        tr(en, "Nastavení", "Settings"),
+                        self.page == Page::Settings,
+                    ) {
+                        self.page = Page::Settings;
+                        self.folder_edit = self.p.folder.to_string_lossy().into_owned();
+                    }
+                    let (recording, clips) = self.hub.running();
+                    for (on, id, label, tint) in [
+                        (clips, "clipping", tr(en, "Klipy běží", "Clips on"), ACCENT),
+                        (recording, "capture", tr(en, "Nahrává se", "Recording"), RED),
                     ] {
-                        if ui
-                            .selectable_label(self.category == cat, tr(en, cs, es))
-                            .clicked()
-                        {
-                            self.category = cat;
+                        if on && self.status(ui, label, tint) {
+                            self.open(id);
                         }
                     }
                 });
-                if self.category == Category::Online {
-                    self.platform_tabs(ui, en);
+            });
+    }
+
+    fn nav(&self, ui: &mut Ui, icon: &str, label: &str, active: bool) -> bool {
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::click());
+        let hover = ui.ctx().animate_bool(resp.id, resp.hovered());
+        let (fill, col) = if active {
+            (TEXT, BG)
+        } else {
+            (PANEL.lerp_to_gamma(LINE, hover), MUTED.lerp_to_gamma(TEXT, hover))
+        };
+        ui.painter().rect_filled(rect, 9, fill);
+        self.icon(ui, icon, rect.left_center() + vec2(23., 0.), 18., col);
+        if rect.width() < 60. {
+            return resp.on_hover_text(label).clicked();
+        }
+        ui.painter().text(
+            rect.left_center() + vec2(44., 0.),
+            Align2::LEFT_CENTER,
+            label,
+            if active {
+                FontId::new(14., egui::FontFamily::Name("bold".into()))
+            } else {
+                FontId::proportional(14.)
+            },
+            col,
+        );
+        resp.clicked()
+    }
+
+    fn status(&self, ui: &mut Ui, label: &str, tint: Color32) -> bool {
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::click());
+        let p = ui.painter();
+        p.rect_filled(rect, 8, PANEL.lerp_to_gamma(tint, 0.15));
+        p.circle_filled(rect.left_center() + vec2(23., 0.), 3.5, tint);
+        if rect.width() < 60. {
+            return resp.on_hover_text(label).clicked();
+        }
+        p.text(
+            rect.left_center() + vec2(44., 0.),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::new(13., egui::FontFamily::Name("bold".into())),
+            tint,
+        );
+        resp.clicked()
+    }
+
+    /// Shows the tool grid.
+    fn browse(&mut self, category: Category) {
+        self.category = category;
+        self.page = Page::Tools;
+        self.close_tool();
+    }
+
+    fn close_tool(&mut self) {
+        self.selected = None;
+        self.selected_id.clear();
+        self.vision.reset();
+        self.notice.clear();
+    }
+
+    fn open(&mut self, id: &str) {
+        if let Some(i) = self.items.iter().position(|t| t.id == id) {
+            self.select_tool(i);
+        }
+    }
+
+    fn tool_grid(&mut self, ui: &mut Ui) {
+        let en = self.p.en;
+        ui.horizontal(|ui| {
+            ui.label(bold(
+                if self.category == Category::Favorites {
+                    tr(en, "Oblíbené", "Favorites")
+                } else {
+                    tr(en, "Nástroje", "Tools")
+                },
+                24.,
+            ));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let search = ui.add(
+                    TextEdit::singleline(&mut self.search)
+                        .hint_text(tr(en, "Hledat… (Ctrl K)", "Search… (Ctrl K)"))
+                        .margin(Margin::symmetric(12, 8))
+                        .desired_width(230.),
+                );
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+                    search.request_focus();
                 }
-                ui.separator();
-                ScrollArea::vertical()
-                    .id_salt("tool-list")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let len = self.items.len();
-                        let mut order = Vec::with_capacity(len);
-                        if self.category == Category::All {
-                            // The catalog interleaves categories, so group them
-                            // explicitly instead of emitting a header every time
-                            // the category changes in catalog order.
-                            for cat in ["online", "media", "images", "other"] {
-                                for i in 0..len {
-                                    if self.items[i].category == cat {
-                                        order.push(i);
-                                    }
-                                }
-                            }
-                        } else {
-                            for i in 0..len {
-                                if self.sidebar_visible(&self.items[i]) {
-                                    order.push(i);
-                                }
-                            }
-                        }
-                        let mut last_cat = String::new();
-                        for i in order {
-                            let t = &self.items[i];
-                            if !matches_query(t, &self.search) {
-                                continue;
-                            }
-                            let cat = t.category.clone();
-                            if self.category == Category::All && cat != last_cat {
-                                last_cat = cat;
-                                let title = match last_cat.as_str() {
-                                    "online" => tr(en, "Online", "Online"),
-                                    "media" => tr(en, "Média", "Media"),
-                                    "images" => tr(en, "Obrázky", "Images"),
-                                    _ => tr(en, "Další", "Other"),
-                                };
-                                ui.add_space(6.);
-                                ui.label(RichText::new(title).size(12.).color(MUTED));
-                            }
-                            if self.tool_row(ui, i) {
-                                self.select_tool(i);
+            });
+        });
+        ui.add_space(6.);
+        let searching = !self.search.trim().is_empty();
+        if self.category != Category::Favorites && !searching {
+            self.category_tabs(ui, en);
+            if self.category == Category::Online {
+                self.platform_tabs(ui);
+            }
+            ui.add_space(4.);
+        }
+        if !self.notice.is_empty() {
+            ui.colored_label(RED, &self.notice);
+        }
+        let mut shown: Vec<usize> = (0..self.items.len())
+            .filter(|&i| {
+                let t = &self.items[i];
+                if searching {
+                    // Search covers every category, not only the open tab.
+                    (self.category != Category::Favorites || self.category_matches(t))
+                        && matches_query(t, &self.search)
+                } else {
+                    self.grid_visible(t)
+                }
+            })
+            .collect();
+        shown.sort_by_key(|&i| rank(&self.items[i].id));
+        if shown.is_empty() {
+            ui.add_space(70.);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(if searching {
+                        tr(en, "Nic takového tu není.", "No tool matches that.")
+                    } else {
+                        tr(
+                            en,
+                            "Hvězdičkou u nástroje si ho uložíš sem.",
+                            "Star a tool to keep it here.",
+                        )
+                    })
+                    .size(15.)
+                    .color(MUTED),
+                );
+            });
+            return;
+        }
+        let mut chosen = None;
+        ScrollArea::vertical()
+            .id_salt("tool-grid")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let gap = 8.;
+                let width = ui.available_width();
+                let columns = ((width / 310.) as usize).clamp(1, 4);
+                let w = (width - gap * (columns - 1) as f32) / columns as f32;
+                for row in shown.chunks(columns) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for &i in row {
+                            if self.card(ui, i, w) {
+                                chosen = Some(i);
                             }
                         }
                     });
+                }
             });
+        if let Some(i) = chosen {
+            self.select_tool(i);
+        }
+    }
+
+    fn category_tabs(&mut self, ui: &mut Ui, en: bool) {
+        let tabs = [
+            (Category::All, "Vše", "All"),
+            (Category::Online, "Online", "Online"),
+            (Category::Media, "Média", "Media"),
+            (Category::Images, "Obrázky", "Images"),
+            (Category::Other, "Další", "Other"),
+        ];
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::hover());
+        ui.painter().rect_filled(rect, 10, FIELD);
+        let inner = rect.shrink(4.);
+        let w = inner.width() / tabs.len() as f32;
+        let active = tabs.iter().position(|t| t.0 == self.category).unwrap_or(0);
+        // The white pill slides to the chosen tab.
+        let slide = ui
+            .ctx()
+            .animate_value_with_time(ui.id().with("tab"), active as f32, 0.16);
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(inner.min + vec2(slide * w, 0.), vec2(w, inner.height())),
+            8,
+            TEXT,
+        );
+        for (i, (category, cs, es)) in tabs.into_iter().enumerate() {
+            let tab = egui::Rect::from_min_size(
+                inner.min + vec2(i as f32 * w, 0.),
+                vec2(w, inner.height()),
+            );
+            let resp = ui.interact(tab, ui.id().with(("tab", i)), Sense::click());
+            let col = if i == active {
+                BG
+            } else if resp.hovered() {
+                TEXT
+            } else {
+                MUTED
+            };
+            ui.painter().text(
+                tab.center(),
+                Align2::CENTER_CENTER,
+                tr(en, cs, es),
+                FontId::new(14., egui::FontFamily::Name("bold".into())),
+                col,
+            );
+            if resp.clicked() {
+                self.category = category;
+            }
+        }
     }
 
     fn category_matches(&self, t: &Tool) -> bool {
@@ -1153,7 +1381,7 @@ impl LinuxApp {
         }
     }
 
-    fn sidebar_visible(&self, t: &Tool) -> bool {
+    fn grid_visible(&self, t: &Tool) -> bool {
         if !self.category_matches(t) {
             return false;
         }
@@ -1164,26 +1392,21 @@ impl LinuxApp {
         true
     }
 
-    fn platform_tabs(&mut self, ui: &mut Ui, en: bool) {
+    fn platform_tabs(&mut self, ui: &mut Ui) {
         if self.p.group >= PLATFORMS.len() {
             self.p.group = 0;
         }
         let selected = self.p.group;
         let icons = &self.icons;
-        ui.label(
-            RichText::new(tr(en, "Platforma", "Platform"))
-                .size(11.)
-                .color(MUTED),
-        );
-        let gap = 4.;
-        let w = (ui.available_width() - gap) / 2.;
+        let gap = 6.;
+        let w = (ui.available_width() - gap * 3.) / 4.;
         let mut chosen = None;
-        for (row, pair) in PLATFORMS.chunks(2).enumerate() {
+        for (row, pair) in PLATFORMS.chunks(4).enumerate() {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for (col, &(key, name)) in pair.iter().enumerate() {
-                    let idx = row * 2 + col;
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.), Sense::click());
+                    let idx = row * 4 + col;
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 34.), Sense::click());
                     let tint = platform_tint(key);
                     let active = selected == idx;
                     let hover = resp.hovered();
@@ -1239,69 +1462,58 @@ impl LinuxApp {
         }
     }
 
-    fn tool_row(&self, ui: &mut Ui, i: usize) -> bool {
+    /// One tool in the grid. Returns true when it was opened.
+    fn card(&mut self, ui: &mut Ui, i: usize, w: f32) -> bool {
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 68.), Sense::click());
+        if !ui.is_rect_visible(rect) {
+            return false;
+        }
         let t = &self.items[i];
-        let selected = self.selected == Some(i);
-        let ok = supported(t);
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
-        let fill = if selected {
-            Color32::from_rgb(28, 44, 38)
-        } else if resp.hovered() {
-            FIELD
-        } else {
-            Color32::TRANSPARENT
+        let online = PLATFORMS.iter().find(|p| t.id.starts_with(p.0));
+        let tint = match online {
+            Some((key, _)) if t.category == "online" => platform_tint(key),
+            _ => group_tint(&t.group),
         };
-        if fill != Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect, 7, fill);
-        }
-        let col = if ok { TEXT } else { MUTED };
-        if let Some(tex) = self.icons.get(&t.id) {
-            ui.painter().image(
-                tex.id(),
-                egui::Rect::from_center_size(rect.left_center() + vec2(22., 0.), Vec2::splat(18.)),
-                egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                if selected { ACCENT } else { col },
-            );
-        }
-        if !ok {
-            ui.painter().text(
-                rect.right_center() - vec2(8., 0.),
-                Align2::RIGHT_CENTER,
-                "Windows",
-                FontId::proportional(10.),
-                MUTED,
-            );
-        }
-        let text_right = rect.right() - if ok { 8. } else { 56. };
-        let text_painter = ui.painter().with_clip_rect(egui::Rect::from_min_max(
-            rect.min,
-            pos2(text_right, rect.max.y),
-        ));
-        text_painter.text(
-            rect.left_center() + vec2(42., -8.),
-            Align2::LEFT_CENTER,
-            &t.title,
-            FontId::proportional(14.),
-            col,
+        let star = egui::Rect::from_center_size(rect.right_center() - vec2(23., 0.), Vec2::splat(30.));
+        let star_resp = ui.interact(star, resp.id.with("star"), Sense::click());
+        let hot = ui
+            .ctx()
+            .animate_bool(resp.id, resp.hovered() || star_resp.hovered());
+        let p = ui.painter();
+        p.rect(
+            rect,
+            11,
+            PANEL.lerp_to_gamma(tint, 0.07 * hot),
+            Stroke::new(1.0_f32, LINE.lerp_to_gamma(tint, 0.6 * hot)),
+            StrokeKind::Inside,
         );
-        text_painter.text(
-            rect.left_center() + vec2(42., 9.),
-            Align2::LEFT_CENTER,
-            &t.sub,
-            FontId::proportional(11.),
-            MUTED,
+        let tile = egui::Rect::from_center_size(rect.left_center() + vec2(30., 0.), Vec2::splat(36.));
+        p.rect_filled(tile, 9, PANEL.lerp_to_gamma(tint, 0.16 + 0.1 * hot));
+        self.icon(ui, &t.id, tile.center(), 21. + 2. * hot, tint);
+        let left = rect.left_center() + vec2(60., 0.);
+        let width = star.left() - 2. - left.x;
+        let title = FontId::new(15., egui::FontFamily::Name("bold".into()));
+        line(ui, left - vec2(0., 10.), width, &t.title, title, TEXT);
+        line(ui, left + vec2(0., 11.), width, &t.sub, FontId::proportional(13.), MUTED);
+        let fav = self.p.favs.contains(&t.id);
+        self.icon(
+            ui,
+            if fav { "starred" } else { "favorites" },
+            star.center(),
+            17.,
+            if fav || star_resp.hovered() { tint } else { MUTED },
         );
-        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            return true;
+        let id = t.id.clone();
+        if star_resp.clicked() {
+            self.toggle_favorite(&id);
         }
-        if selected {
-            ui.painter().rect_filled(
-                egui::Rect::from_min_size(rect.left_top() + vec2(0., 8.), vec2(3., 26.)),
-                2,
-                ACCENT,
-            );
+        resp.clicked()
+    }
+
+    fn toggle_favorite(&mut self, id: &str) {
+        if !self.p.favs.remove(id) {
+            self.p.favs.insert(id.to_owned());
         }
-        false
     }
 
     fn icon(&self, ui: &Ui, key: &str, pos: egui::Pos2, d: f32, col: Color32) {
@@ -1321,7 +1533,7 @@ impl LinuxApp {
     fn tool_screen(&mut self, ui: &mut Ui) {
         let en = self.p.en;
         let Some(i) = self.selected else {
-            self.start_screen(ui);
+            self.tool_grid(ui);
             return;
         };
         let Some(t) = self.items.get(i).cloned() else {
@@ -1329,30 +1541,44 @@ impl LinuxApp {
             return;
         };
         let ok = supported(&t);
+        let tint = match PLATFORMS.iter().find(|p| t.id.starts_with(p.0)) {
+            Some((key, _)) if t.category == "online" => platform_tint(key),
+            _ => group_tint(&t.group),
+        };
+        let mut back = ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Extra1));
         ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(38.), Sense::hover());
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.), Sense::click());
+            let fill = if resp.hovered() { LINE } else { FIELD };
+            ui.painter().rect_filled(r, 10, fill);
+            self.icon(ui, "back", r.center(), 18., TEXT);
+            back |= resp.on_hover_text(tr(en, "Zpět", "Back")).clicked();
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(40.), Sense::hover());
             ui.painter()
-                .rect_filled(r, 9, Color32::from_rgb(23, 47, 38));
-            self.icon(ui, &t.id, r.center(), 22., ACCENT);
+                .rect_filled(r, 10, BG.lerp_to_gamma(tint, 0.18));
+            self.icon(ui, &t.id, r.center(), 23., tint);
             ui.vertical(|ui| {
-                ui.label(RichText::new(&t.title).size(19.).strong().color(TEXT));
+                ui.spacing_mut().item_spacing.y = 2.;
+                ui.label(bold(&t.title, 19.));
                 ui.label(RichText::new(&t.sub).size(13.).color(MUTED));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let fav = self.p.favs.contains(&t.id);
-                if ui
-                    .button(if fav { "★" } else { "☆" })
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(36.), Sense::click());
+                let icon = if fav { "starred" } else { "favorites" };
+                let col = if fav || resp.hovered() { tint } else { MUTED };
+                self.icon(ui, icon, r.center(), 20., col);
+                if resp
                     .on_hover_text(tr(en, "Oblíbené", "Favorite"))
                     .clicked()
                 {
-                    if fav {
-                        self.p.favs.remove(&t.id);
-                    } else {
-                        self.p.favs.insert(t.id.clone());
-                    }
+                    self.toggle_favorite(&t.id);
                 }
             });
         });
+        if back {
+            self.close_tool();
+            return;
+        }
         if !self.notice.is_empty() {
             ui.add_space(4.);
             let color = if self.paths.is_empty() { RED } else { ACCENT };
@@ -1374,12 +1600,25 @@ impl LinuxApp {
                 format!("{} {}", tr(en, "Chybí:", "Missing:"), missing.join(", ")),
             );
         }
-        ui.separator();
-        ui.add_space(4.);
+        ui.add_space(8.);
+        Frame::new()
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0_f32, LINE))
+            .corner_radius(14)
+            .inner_margin(Margin::same(18))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.tool_body(ui, &t);
+            });
+        self.results(ui);
+    }
+
+    fn tool_body(&mut self, ui: &mut Ui, t: &Tool) {
+        let en = self.p.en;
         match t.kind.as_str() {
-            "file" => self.file_tool(ui, &t),
-            "url" => self.url_tool(ui, &t),
-            "text" => self.text_tool(ui, &t),
+            "file" => self.file_tool(ui, t),
+            "url" => self.url_tool(ui, t),
+            "text" => self.text_tool(ui, t),
             "quick" => {
                 if t.id == "watch" || t.id == "countdown" {
                     let n = usize::from(t.id == "countdown");
@@ -1392,7 +1631,7 @@ impl LinuxApp {
                 let f = &mut self.form;
                 studio_ui(ui, &t.id, f, en);
             }
-            "finder" => self.finder_tool(ui, &t),
+            "finder" => self.finder_tool(ui, t),
             "duplicate" => self.duplicate_tool(ui),
             "phone" => {
                 let folder = self.p.folder.join("Phone");
@@ -1415,7 +1654,10 @@ impl LinuxApp {
             "display" => self.colour.ui(ui, en, &mut self.p.colour),
             "uninstall" => self.apps.ui(ui, en),
             "limiter" => self.limiter.ui(ui, en, &mut self.p.limiter),
-            "netcheck" => self.netcheck.ui(ui, en, |ui, label| ui.button(label).clicked()),
+            "netcheck" => self.netcheck.ui(ui, en, |ui, label| {
+                let text = RichText::new(label).color(BG).family(bold_family());
+                ui.add(Button::new(text).fill(ACCENT)).clicked()
+            }),
             "wificam" | "clipboard" | "wifimic" | "touchpad" | "second" | "speaker" => {
                 self.connect.ui(ui, en, &t.kind, &mut self.p.mobile);
             }
@@ -1435,54 +1677,6 @@ impl LinuxApp {
             }
             _ => {}
         }
-        self.results(ui);
-    }
-
-    fn start_screen(&mut self, ui: &mut Ui) {
-        let en = self.p.en;
-        ui.add_space(40.);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new("QUANT").size(34.).strong().color(TEXT));
-            ui.label(
-                RichText::new(tr(
-                    en,
-                    "100 nástrojů na jednom místě",
-                    "100 tools in one place",
-                ))
-                .size(15.)
-                .color(MUTED),
-            );
-            ui.add_space(18.);
-            let supported_count = self.items.iter().filter(|t| supported(t)).count();
-            ui.label(
-                RichText::new(format!(
-                    "{} {} / {}",
-                    tr(
-                        en,
-                        "V této linuxové verzi je dostupných",
-                        "Available in this Linux build:"
-                    ),
-                    supported_count,
-                    self.items.len()
-                ))
-                .color(MUTED),
-            );
-            ui.add_space(14.);
-            ui.label(
-                RichText::new(tr(
-                    en,
-                    "Vyber nástroj vlevo nebo přetáhni soubor do okna.",
-                    "Pick a tool on the left or drop a file into the window.",
-                ))
-                .color(TEXT),
-            );
-            ui.add_space(18.);
-            ui.label(
-                RichText::new(self.p.folder.to_string_lossy())
-                    .color(MUTED)
-                    .small(),
-            );
-        });
     }
 
     fn results(&mut self, ui: &mut Ui) {
@@ -1506,12 +1700,12 @@ impl LinuxApp {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            if ui
+            if ui.horizontal(|ui| ui
                 .add(
                     Button::new(RichText::new(format!("✓  {name}")).color(TEXT).size(14.))
                         .frame(true)
                         .min_size(vec2(ui.available_width(), 40.)),
-                )
+                )).inner
                 .on_hover_text(p.to_string_lossy())
                 .clicked()
                 && let Err(e) = system::explore(&p, true)
@@ -1776,8 +1970,8 @@ impl LinuxApp {
         ui.add_space(10.);
         let ready = !self.busy && !self.form.files.is_empty();
         let action = t.action.as_deref().unwrap_or(tr(en, "Převést", "Convert"));
-        if ui
-            .add_enabled(ready, Button::new(RichText::new(action).strong()))
+        if ui.horizontal(|ui| ui
+            .add_enabled(ready, Button::new(RichText::new(action).color(BG).family(bold_family())).fill(ACCENT))).inner
             .clicked()
         {
             let sources: Vec<String> = self
@@ -1878,8 +2072,8 @@ impl LinuxApp {
             .action
             .as_deref()
             .unwrap_or(tr(en, "Stáhnout", "Download"));
-        if ui
-            .add_enabled(ready, Button::new(RichText::new(action).strong()))
+        if ui.horizontal(|ui| ui
+            .add_enabled(ready, Button::new(RichText::new(action).color(BG).family(bold_family())).fill(ACCENT))).inner
             .clicked()
         {
             let source = self.form.input.trim().to_owned();
@@ -1901,8 +2095,8 @@ impl LinuxApp {
         ui.add_space(10.);
         let ready = !self.busy && !self.form.input.trim().is_empty();
         let action = t.action.as_deref().unwrap_or(tr(en, "Vytvořit", "Create"));
-        if ui
-            .add_enabled(ready, Button::new(RichText::new(action).strong()))
+        if ui.horizontal(|ui| ui
+            .add_enabled(ready, Button::new(RichText::new(action).color(BG).family(bold_family())).fill(ACCENT))).inner
             .clicked()
         {
             self.start_job(t.id.clone(), String::new(), vec![self.form.input.clone()]);
@@ -2072,14 +2266,14 @@ impl LinuxApp {
             let enabled = id != "draw" || !f.input.trim().is_empty();
             changed |= ui
                 .add_enabled_ui(enabled, |ui| {
-                    ui.add(Button::new(
+                    ui.horizontal(|ui| ui.add(Button::new(
                         RichText::new(if id == "draw" {
                             tr(en, "Vylosovat", "Draw")
                         } else {
                             tr(en, "Vygenerovat", "Generate")
                         })
-                        .strong(),
-                    ))
+                        .color(BG).family(bold_family()),
+                    ).fill(ACCENT))).inner
                     .clicked()
                 })
                 .inner;
@@ -2409,7 +2603,7 @@ impl LinuxApp {
                 .unwrap_or_else(|| tr(en, "Vybrat složku…", "Choose folder…").into());
             let text = RichText::new(label.clone());
             let response =
-                ui.add(Button::new(text).min_size(vec2(ui.available_width() - 90., 34.)));
+                ui.horizontal(|ui| ui.add(Button::new(text).min_size(vec2(ui.available_width() - 90., 34.)))).inner;
             if response.clicked()
                 && let Some(dir) = rfd::FileDialog::new().pick_folder()
             {
@@ -2433,11 +2627,11 @@ impl LinuxApp {
         ui.add_space(8.);
         let ready = self.dup.folder.is_some() && !self.dup.busy && !self.busy;
         ui.horizontal(|ui| {
-            if ui
+            if ui.horizontal(|ui| ui
                 .add_enabled(
                     ready,
-                    Button::new(RichText::new(tr(en, "Prohledat", "Scan")).strong()),
-                )
+                    Button::new(RichText::new(tr(en, "Prohledat", "Scan")).color(BG).family(bold_family())).fill(ACCENT),
+                )).inner
                 .clicked()
             {
                 let folder = self.dup.folder.clone().unwrap();
@@ -2542,9 +2736,7 @@ impl LinuxApp {
         }
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(tr(en, "Knihovna", "Library"))
-                    .size(19.)
-                    .strong(),
+                bold(tr(en, "Knihovna", "Library"), 24.),
             );
             ui.label(
                 RichText::new(self.p.folder.to_string_lossy())
@@ -2675,9 +2867,7 @@ impl LinuxApp {
     fn settings_ui(&mut self, ui: &mut Ui) {
         let en = self.p.en;
         ui.label(
-            RichText::new(tr(en, "Nastavení", "Settings"))
-                .size(19.)
-                .strong(),
+            bold(tr(en, "Nastavení", "Settings"), 24.),
         );
         ui.separator();
         ui.add_space(6.);
@@ -3123,10 +3313,7 @@ impl LinuxApp {
         if self.narration.recording() || self.narration.measuring() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        self.top_bar(ctx);
-        if self.page == Page::Tools {
-            self.sidebar(ctx);
-        }
+        self.navigation(ctx);
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
@@ -3538,10 +3725,10 @@ mod tests {
         app.last = app.p.clone();
         app.reload_catalog();
         app.page = Page::Settings;
-        click_label(&ctx, &mut app, "English", 360.);
+        click_label(&ctx, &mut app, "English", 200.);
         assert!(app.p.en, "Settings must switch to English");
         assert_eq!(app.items[0].title, catalog(true)[0].title);
-        click_label(&ctx, &mut app, "Čeština", 360.);
+        click_label(&ctx, &mut app, "Čeština", 200.);
         assert!(!app.p.en, "Settings must switch back to Czech");
         assert_eq!(app.items[0].title, catalog(false)[0].title);
         assert_eq!(app.p, app.last, "test must not persist preferences");
@@ -3578,6 +3765,25 @@ mod tests {
     }
 
     #[test]
+    fn interface_characters_have_glyphs() {
+        let ctx = Context::default();
+        fonts(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        let text = [
+            include_str!("../ui/en.json"),
+            include_str!("../ui/cs.json"),
+            "●■○✓×☆★⇄‹›←→↑↓↶↷−…–„“∞",
+        ]
+        .concat();
+        let missing: std::collections::BTreeSet<char> = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .filter(|c| !ctx.fonts(|f| f.has_glyph(&FontId::proportional(14.), *c)))
+            .collect();
+        assert!(missing.is_empty(), "no glyph for {missing:?}");
+    }
+
+    #[test]
     fn platform_tabs_filter_online_tools() {
         let ctx = Context::default();
         let mut app = LinuxApp::create(&ctx);
@@ -3590,7 +3796,7 @@ mod tests {
             let ids: Vec<&str> = app
                 .items
                 .iter()
-                .filter(|t| app.sidebar_visible(t))
+                .filter(|t| app.grid_visible(t))
                 .map(|t| t.id.as_str())
                 .collect();
             assert_eq!(ids.len(), 2, "platform {key}");
@@ -3605,31 +3811,26 @@ mod tests {
         let shown: Vec<&str> = app
             .items
             .iter()
-            .filter(|t| app.sidebar_visible(t))
+            .filter(|t| app.grid_visible(t))
             .map(|t| t.id.as_str())
             .collect();
         assert_eq!(shown, ["instagramvideo", "instagramaudio"]);
     }
 
     #[test]
-    fn sidebar_groups_categories_once() {
+    fn card_opens_a_tool_and_navigation_returns() {
         let ctx = Context::default();
         let mut app = LinuxApp::create(&ctx);
         app.p.en = true;
         app.last = app.p.clone();
         app.reload_catalog();
-        let out = ctx.run(Default::default(), |ctx| app.paint(ctx));
-        let headings = |text: &str| {
-            out.shapes
-                .iter()
-                .filter(
-                    |s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.text() == text),
-                )
-                .count()
-        };
-        // One filter button plus one section heading; online entries are
-        // scattered in the catalog but must not create extra sections.
-        assert_eq!(headings("Online"), 2);
+        click_label(&ctx, &mut app, "Clipping", 200.);
+        assert_eq!(app.selected_id, "clipping");
+        click_label(&ctx, &mut app, "Tools", 0.);
+        assert!(app.selected.is_none());
+        app.search = "json".into();
+        click_label(&ctx, &mut app, "JSON formatter", 200.);
+        assert_eq!(app.selected_id, "json");
     }
 
     #[test]

@@ -557,12 +557,12 @@ impl Panel {
             && !same_disk
             && !missing_elevation
             && self.running.is_none();
-        if ui
+        if ui.horizontal(|ui| ui
             .add_enabled(
                 can_launch,
-                Button::new(RichText::new(t("Spustit obnovu", "Start recovery")).strong())
+                Button::new(RichText::new(t("Spustit obnovu", "Start recovery")).color(super::BG).family(super::bold_family())).fill(super::ACCENT)
                     .min_size(vec2(width, 38.)),
-            )
+            )).inner
             .clicked()
         {
             self.error = false;

@@ -470,7 +470,12 @@ impl Panel {
             }
             drop(live);
             if ui
-                .add(Button::new(t("Vypnout limit", "Stop limiting")).min_size(vec2(170., 36.)))
+                .horizontal(|ui| {
+                    ui.add(
+                        Button::new(t("Vypnout limit", "Stop limiting")).min_size(vec2(170., 36.)),
+                    )
+                })
+                .inner
                 .clicked()
             {
                 self.session = None;
@@ -494,11 +499,19 @@ impl Panel {
             self.list = Some(list);
         }
         if ui
-            .add_enabled(
-                self.chosen.is_some(),
-                Button::new(RichText::new(t("Zapnout limit", "Start limiting")).strong())
+            .horizontal(|ui| {
+                ui.add_enabled(
+                    self.chosen.is_some(),
+                    Button::new(
+                        RichText::new(t("Zapnout limit", "Start limiting"))
+                            .color(super::BG)
+                            .family(super::bold_family()),
+                    )
+                    .fill(super::ACCENT)
                     .min_size(vec2(170., 36.)),
-            )
+                )
+            })
+            .inner
             .clicked()
             && let Some(c) = &self.chosen
         {
@@ -521,6 +534,7 @@ impl Panel {
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut self.search)
+                    .margin(eframe::egui::Margin::symmetric(9, 7))
                     .desired_width(240.)
                     .hint_text(t("Hledat program", "Find a program")),
             );

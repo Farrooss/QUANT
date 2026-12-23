@@ -524,7 +524,10 @@ pub(super) fn lan_devices(preferred: &str) -> (Vec<(String, String)>, String) {
     devices.sort_by_key(|(ip, name)| {
         let name = name.to_ascii_lowercase();
         (
-            ["virtual", "vpn", "vmware", "wsl", "hyper-v", "tailscale"]
+            [
+                "virtual", "vpn", "vmware", "tailscale", "docker", "· br-", "· virbr", "· veth",
+                "· zt", "· tun", "· wg",
+            ]
                 .iter()
                 .any(|s| name.contains(s)),
             !ip.starts_with("192.168."),
@@ -542,10 +545,10 @@ fn reset_timer_clicked(
     t: &impl Fn(&'static str, &'static str) -> &'static str,
 ) -> bool {
     ui.add_space(4.);
-    ui.add(
+    ui.horizontal(|ui| ui.add(
         Button::new(t("Obnovit čas na 15 minut", "Reset timer to 15 minutes"))
             .min_size(vec2(width, 34.)),
-    )
+    )).inner
     .clicked()
 }
 
@@ -619,11 +622,11 @@ impl Panel {
                 .filter_map(|f| f.path.clone())
                 .collect()
         });
-        let clicked = ui
+        let clicked = ui.horizontal(|ui| ui
             .add(
                 Button::new(tr(en, "+ Přidat soubory z PC", "+ Add files from PC"))
                     .min_size(vec2(ui.available_width(), 34.)),
-            )
+            )).inner
             .clicked();
         if clicked {
             files.extend(rfd::FileDialog::new().pick_files().unwrap_or_default());
@@ -729,10 +732,10 @@ impl Panel {
                         if ui.button(t("Přijaté soubory", "Received files")).clicked() {
                             open_folder = true;
                         }
-                        if ui
+                        if ui.horizontal(|ui| ui
                             .add(Button::new(
-                                RichText::new(t("Ukončit", "Stop sharing")).strong(),
-                            ))
+                                RichText::new(t("Ukončit", "Stop sharing")).color(super::BG).family(super::bold_family()),
+                            ).fill(super::ACCENT))).inner
                             .clicked()
                         {
                             stop = true;
@@ -838,14 +841,14 @@ impl Panel {
             );
         }
         ui.add_space(6.);
-        if ui
+        if ui.horizontal(|ui| ui
             .add_enabled(
                 !self.devices.is_empty(),
                 Button::new(
-                    RichText::new(t("Spustit sdílení · 15 min", "Start sharing · 15 min")).strong(),
-                )
+                    RichText::new(t("Spustit sdílení · 15 min", "Start sharing · 15 min")).color(super::BG).family(super::bold_family()),
+                ).fill(super::ACCENT)
                 .min_size(vec2(width, 38.)),
-            )
+            )).inner
             .clicked()
             && let Ok(ip) = self.ip.parse()
         {

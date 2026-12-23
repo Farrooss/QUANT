@@ -622,20 +622,20 @@ fn unescape_mount(s: &str) -> String {
         .replace("\\011", "\t")
         .replace("\\134", "\\")
 }
-fn scan_locations() -> Vec<ScanLoc> {
+fn scan_locations(en: bool) -> Vec<ScanLoc> {
     let mut out = Vec::new();
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
     out.push(ScanLoc {
-        detail: tr(false, "Domovská složka", "Home folder").into(),
+        detail: tr(en, "Domovská složka", "Home folder").into(),
         usage: usage(&home),
         path: home,
     });
     let mut seen = vec![PathBuf::from("/")];
     if let Some(u) = usage(Path::new("/")) {
         out.push(ScanLoc {
-            detail: tr(false, "Systémový disk", "System disk").into(),
+            detail: tr(en, "Systémový disk", "System disk").into(),
             usage: Some(u),
             path: PathBuf::from("/"),
         });
@@ -826,14 +826,15 @@ impl Panel {
             return;
         }
         ui.add_space(4.);
-        let locations = scan_locations();
+        let locations = scan_locations(en);
         let width = ui.available_width();
         ScrollArea::vertical()
             .id_salt("disk-roots")
+            .max_height((ui.available_height() - if self.tree.is_some() { 70. } else { 30. }).max(80.))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (i, loc) in locations.iter().enumerate() {
-                    let (r, res) = ui.allocate_exact_size(vec2(width, 53.), Sense::click());
+                    let (r, res) = ui.allocate_exact_size(vec2(width, 60.), Sense::click());
                     let p = ui.painter();
                     p.rect_filled(r, 8, if res.hovered() { LINE } else { FIELD });
                     let title = if i == 0 {
@@ -857,7 +858,7 @@ impl Panel {
                             MUTED,
                         );
                         let track = egui::Rect::from_min_size(
-                            r.left_bottom() + vec2(10., -16.),
+                            r.left_bottom() + vec2(10., -13.),
                             vec2(r.width() - 20., 6.),
                         );
                         p.rect_filled(track, 3, LINE);
@@ -869,10 +870,10 @@ impl Panel {
                             ACCENT,
                         );
                     }
-                    if i > 0 && !loc.detail.is_empty() {
+                    if !loc.detail.is_empty() {
                         p.text(
-                            r.left_bottom() + vec2(10., -22.),
-                            Align2::LEFT_BOTTOM,
+                            r.min + vec2(10., 26.),
+                            Align2::LEFT_TOP,
                             elide(&loc.detail, 11., r.width() - 180.),
                             FontId::proportional(11.),
                             MUTED,
@@ -1076,7 +1077,7 @@ impl Panel {
                 ),
             );
             ui.add(
-                TextEdit::singleline(&mut self.query)
+                TextEdit::singleline(&mut self.query).margin(eframe::egui::Margin::symmetric(9, 7))
                     .hint_text(t("Hledat…", "Search…"))
                     .desired_width(f32::INFINITY),
             );
@@ -1157,8 +1158,8 @@ impl Panel {
         let size = human(n.size);
         let is_dir = n.dir();
         let parent = n.parent;
-        if ui
-            .add(Button::new(t("← Zpět", "← Back")).min_size(vec2(ui.available_width(), 30.)))
+        if ui.horizontal(|ui| ui
+            .add(Button::new(t("← Zpět", "← Back")).min_size(vec2(ui.available_width(), 30.)))).inner
             .clicked()
         {
             self.selected = None;

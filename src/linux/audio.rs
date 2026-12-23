@@ -566,14 +566,17 @@ impl Panel {
         ui.add_space(8.);
         let on = self.listening.is_some();
         if ui
-            .add(
-                Button::new(if on {
-                    tr(en, "Vypnout odposlech", "Stop listening")
-                } else {
-                    tr(en, "Poslechnout se", "Listen to yourself")
-                })
-                .min_size(vec2(180., 34.)),
-            )
+            .horizontal(|ui| {
+                ui.add(
+                    Button::new(if on {
+                        tr(en, "Vypnout odposlech", "Stop listening")
+                    } else {
+                        tr(en, "Poslechnout se", "Listen to yourself")
+                    })
+                    .min_size(vec2(180., 34.)),
+                )
+            })
+            .inner
             .clicked()
         {
             self.message.clear();
@@ -683,19 +686,28 @@ impl Panel {
                 "Choose the \"QUANT-Voice\" microphone in Discord or your game.",
             ));
             if ui
-                .add(Button::new(tr(en, "Vypnout", "Stop")).min_size(vec2(180., 36.)))
+                .horizontal(|ui| {
+                    ui.add(Button::new(tr(en, "Vypnout", "Stop")).min_size(vec2(180., 36.)))
+                })
+                .inner
                 .clicked()
             {
                 self.voice = None;
             }
         } else if ui
-            .add_enabled(
-                !s.mic.is_empty(),
-                Button::new(
-                    RichText::new(tr(en, "Zapnout měnič hlasu", "Start voice changer")).strong(),
+            .horizontal(|ui| {
+                ui.add_enabled(
+                    !s.mic.is_empty(),
+                    Button::new(
+                        RichText::new(tr(en, "Zapnout měnič hlasu", "Start voice changer"))
+                            .color(super::BG)
+                            .family(super::bold_family()),
+                    )
+                    .fill(super::ACCENT)
+                    .min_size(vec2(180., 36.)),
                 )
-                .min_size(vec2(180., 36.)),
-            )
+            })
+            .inner
             .clicked()
         {
             match Voice::start(s) {

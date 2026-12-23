@@ -526,6 +526,7 @@ impl Panel {
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut self.search)
+                    .margin(eframe::egui::Margin::symmetric(9, 7))
                     .desired_width(240.)
                     .hint_text(t("Hledat aplikaci", "Find an app")),
             );
