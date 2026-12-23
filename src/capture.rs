@@ -1527,7 +1527,9 @@ fn front_window() -> Option<usize> {
     open_windows().into_iter().map(|w| w.0).find(|&h| unsafe {
         let mut cloaked = 0u32;
         DwmGetWindowAttribute(h as _, DWMWA_CLOAKED as _, &mut cloaked as *mut _ as _, 4);
-        cloaked == 0 && IsIconic(h as _) == 0
+        // Overlays of games and drivers lie on top but let clicks through.
+        let overlay = (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) as i32;
+        cloaked == 0 && IsIconic(h as _) == 0 && GetWindowLongW(h as _, GWL_EXSTYLE) & overlay == 0
     })
 }
 pub fn capture_sources() -> Sources {
