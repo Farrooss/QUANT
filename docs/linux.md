@@ -5,7 +5,7 @@ engine, library and duplicate finder with the Windows application. It has its
 own native egui front-end in `src/linux_app.rs` and is a separate binary,
 `quant-linux`, so the Windows sources stay as they are.
 
-All 99 tools have a Linux implementation. Some depend on what the desktop
+All 100 tools have a Linux implementation. Some depend on what the desktop
 allows; see [Limits](#limits).
 
 ## Build
@@ -86,6 +86,7 @@ names automatically.
 | `pactl`, `parec`, `pacat` | App mixer, Microphone, AI Voice Changer, Virtual Microphone, Wi-Fi Speaker | `pulseaudio-utils` (Debian/Ubuntu, Fedora) or `libpulse` (Arch); works with PipeWire and PulseAudio |
 | `gpu-screen-recorder` | Recording and Clipping, Virtual Display on Wayland | distro package, AUR or its upstream build. X11 sessions fall back to `ffmpeg` |
 | `grim` | Screenshot fallback without a working portal | distro package (wlroots compositors) |
+| `curl` | Internet speed, Voice Split model download | `curl` |
 | `nft`, `pkexec` | Limiter | `nftables` and `polkit` |
 | `libonnxruntime.so` | Remove background, Voice Split | official [ONNX Runtime](https://github.com/microsoft/onnxruntime/releases) Linux x64 build (1.20.1 tested), copy to `tools/libonnxruntime.so` |
 | `u2netp.onnx` | Remove background | from the QUANT release archive or the [rembg](https://github.com/danielgatis/rembg/releases) `u2netp.onnx`, copy to `tools/u2netp.onnx` |
@@ -125,7 +126,7 @@ Global shortcuts need the input access described below. Without it, bind
 Results are saved to the output folder (`~/QUANT` by default), sorted into the
 same `Videos`, `Images`, `Audio`, … subfolders as on Windows.
 
-## Available tools (99)
+## Available tools (100)
 
 | Kind | Count | Tools |
 | --- | --- | --- |
@@ -137,7 +138,7 @@ same `Videos`, `Images`, `Audio`, … subfolders as on Windows.
 | Phone & sharing | 8 | Phone transfer, File link, Virtual Camera, Universal Clipboard, Virtual Microphone, Remote Touchpad, Virtual Display, Wi-Fi Speaker |
 | Audio | 4 | Record Voice, App mixer, Microphone, AI Voice Changer |
 | Screen | 4 | Recording, Clipping, Screenshot, Display colour |
-| System | 3 | Uninstaller, Limiter, Auto clicker |
+| System | 4 | Uninstaller, Limiter, Internet speed, Auto clicker |
 
 The library page lists results from the output folder and can open or move
 them to the freedesktop trash.

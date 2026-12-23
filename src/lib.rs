@@ -3,6 +3,7 @@ mod split;
 pub mod engine;
 pub mod extras;
 pub mod mega;
+pub mod netcheck;
 mod pictures;
 pub mod system;
 

@@ -30,6 +30,7 @@ pub(super) fn mock() -> App {
         notice: String::new(),
         rescue: Default::default(),
         limiter: Default::default(),
+        netcheck: Default::default(),
         tool: Default::default(),
         busy: false,
         cancel: Default::default(),
@@ -72,7 +73,7 @@ fn screens() {
     for en in [false, true] {
         a.p.en = en;
         a.items = catalog(en);
-        assert_eq!(a.items.len(), 99);
+        assert_eq!(a.items.len(), 100);
         for id in ["island", "portal", "deck", "pulse", "pocket"] {
             assert!(!a.items.iter().any(|t| t["id"] == id));
         }
@@ -274,6 +275,7 @@ fn preview() {
             ("duplicate", 0),
             ("restore", 0),
             ("limiter", 0),
+            ("netcheck", 0),
             ("downloads", 0),
             ("hello", 0),
             ("updated", 0),
@@ -346,7 +348,7 @@ fn preview() {
                     | "narration"
                     | "instagramvideo"
                     | "instagramaudio"
-                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads"
+                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck"
                     | "wifimic"
                     | "wificam"
                     | "touchpad"
@@ -426,6 +428,7 @@ fn preview() {
                 "restore" => 90,
                 "limiter" | "downloads" => 91,
                 "screenshot" => 98,
+                "netcheck" => 99,
                 "wifimic" => 73,
                 "wificam" => 74,
                 "touchpad" => 75,
@@ -442,6 +445,7 @@ fn preview() {
             };
             a.limiter.demo(name == "downloads");
             if name == "limiter" { a.limiter.preview_traffic(); }
+            if name == "netcheck" { a.netcheck.demo(); }
             a.mixer.stop_listening();
             a.hello = name == "hello";
             a.updates.updated = name == "updated";

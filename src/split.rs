@@ -24,7 +24,7 @@ const FILES: [(&str, &str); 2] = [
         "53A96A0D1520B45B8F3CC53262E3725DEFB686FC3A17490932F050721F4583F1",
     ),
 ];
-fn system_curl_tar() -> Result<(PathBuf, PathBuf)> {
+pub(crate) fn system_curl_tar() -> Result<(PathBuf, PathBuf)> {
     #[cfg(windows)]
     {
         let sys = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows")?).join("System32");

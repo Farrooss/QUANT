@@ -233,7 +233,7 @@ fn supported(t: &Tool) -> bool {
             | "sorter" | "disk" | "narration" | "wificam" | "clipboard" | "restore" | "translate"
             | "ocr" | "capture" | "clipping" | "screenshot" | "mixer" | "microphone" | "voice"
             | "wifimic" | "touchpad" | "second" | "speaker" | "clicker" | "display" | "uninstall"
-            | "limiter"
+            | "limiter" | "netcheck"
     )
 }
 
@@ -800,6 +800,7 @@ struct LinuxApp {
     clicker: clicker::Panel,
     colour: colour::Panel,
     limiter: limiter::Panel,
+    netcheck: quant::netcheck::Test,
     hub: screen::Hub,
     shot: screen::Shot,
 }
@@ -855,6 +856,7 @@ impl LinuxApp {
             clicker: clicker::Panel::default(),
             colour,
             limiter: limiter::Panel::default(),
+            netcheck: Default::default(),
             hub,
             shot: screen::Shot::default(),
         }
@@ -1413,6 +1415,7 @@ impl LinuxApp {
             "display" => self.colour.ui(ui, en, &mut self.p.colour),
             "uninstall" => self.apps.ui(ui, en),
             "limiter" => self.limiter.ui(ui, en, &mut self.p.limiter),
+            "netcheck" => self.netcheck.ui(ui, en, |ui, label| ui.button(label).clicked()),
             "wificam" | "clipboard" | "wifimic" | "touchpad" | "second" | "speaker" => {
                 self.connect.ui(ui, en, &t.kind, &mut self.p.mobile);
             }
@@ -1443,8 +1446,8 @@ impl LinuxApp {
             ui.label(
                 RichText::new(tr(
                     en,
-                    "99 nástrojů na jednom místě",
-                    "99 tools in one place",
+                    "100 nástrojů na jednom místě",
+                    "100 tools in one place",
                 ))
                 .size(15.)
                 .color(MUTED),
@@ -3409,7 +3412,7 @@ mod tests {
         let en = catalog(true);
         let cs = catalog(false);
         assert_eq!(en.len(), cs.len());
-        assert_eq!(cs.len(), 99);
+        assert_eq!(cs.len(), 100);
         let icons: HashMap<String, String> =
             serde_json::from_str(include_str!("../ui/icons.json")).unwrap();
         for t in &en {
@@ -3634,7 +3637,7 @@ mod tests {
         let en = catalog(true);
         let missing: Vec<_> = en.iter().filter(|t| !supported(t)).map(|t| &t.id).collect();
         assert!(missing.is_empty(), "{missing:?}");
-        assert_eq!(en.len(), 99);
+        assert_eq!(en.len(), 100);
     }
 
     #[test]

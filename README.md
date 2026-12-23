@@ -1,5 +1,5 @@
 <h1 align="center">QUANT</h1>
-<p align="center">Record game clips, translate chat and connect your phone.<br><b>99 tools in one Windows app.</b><br>Linux beta available.<b></b></p>
+<p align="center">Record game clips, translate chat and connect your phone.<br><b>100 tools in one Windows app.</b><br>Linux beta available.<b></b></p>
 
 <p align="center">
   <a href="https://github.com/noqter/QUANT/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/noqter/QUANT?style=flat-square&amp;label=Release&amp;labelColor=19191d&amp;color=60e5a0"></a>
@@ -17,7 +17,7 @@
 
 ## One app, two layouts
 
-Press <kbd>Ctrl</kbd> + <kbd>M</kbd> to switch at any time. Both layouts include all 99 tools.
+Press <kbd>Ctrl</kbd> + <kbd>M</kbd> to switch at any time. Both layouts include all 100 tools.
 
 <table>
   <tr>
@@ -54,7 +54,7 @@ Select a screenshot for a closer look. These previews use demo data.
 </table>
 
 <details>
-<summary><b>Explore all 99 tools & screenshots</b></summary>
+<summary><b>Explore all 100 tools & screenshots</b></summary>
 
 Select any tool name to see its window.
 
@@ -66,7 +66,7 @@ Select any tool name to see its window.
 | **Screen & colour** (10) | Screenshot · [Display colour](docs/tools/display.png) · [Live OCR](docs/tools/ocr.png) · [Live Translator](docs/tools/translate.png) · [Color Finder](docs/tools/finder.png) · [Photo palette](docs/tools/palette.png) · [Color contrast](docs/tools/contrast.png) · [Color shades](docs/tools/shades.png) · [Gradient maker](docs/tools/gradient.png) · [Color picker](docs/tools/color.png) |
 | **Photos & images** (13) | [Image info](docs/tools/imageinfo.png) · [Rotate image](docs/tools/rotate.png) · [Remove background](docs/tools/cutout.png) · [Convert image](docs/tools/convert.png) · [Resize image](docs/tools/resize.png) · [Crop image](docs/tools/crop.png) · [Photo filters](docs/tools/effects.png) · [Blur image](docs/tools/blur.png) · [JPEG compression](docs/tools/jpeg.png) · [Pixelate](docs/tools/pixel.png) · [Sharpen](docs/tools/sharpen.png) · [Round avatar](docs/tools/avatar.png) · [White border](docs/tools/border.png) |
 | **Online media** (16) | Streamable → MP4 / MP3 · Dailymotion → MP4 / MP3 · X (Twitter) → MP4 / MP3 · Instagram → MP4 · Instagram → MP3 · [YouTube → MP4](docs/tools/ytvideo.png) · [YouTube → MP3](docs/tools/ytaudio.png) · [TikTok → MP4](docs/tools/tiktokvideo.png) · [TikTok → MP3](docs/tools/tiktokaudio.png) · [Twitch → MP4](docs/tools/twitchvideo.png) · [Twitch → MP3](docs/tools/twitchaudio.png) · [Kick → MP4](docs/tools/kickvideo.png) · [Kick → MP3](docs/tools/kickaudio.png) |
-| **Files & automation** (7) | Limiter · Duplicate · Restore · [Disk map](docs/tools/disk.png) · [Uninstaller](docs/tools/uninstall.png) · [Auto Sorter](docs/tools/sorter.png) · [Auto clicker](docs/tools/clicker.png) |
+| **Files & automation** (8) | Internet speed · Limiter · Duplicate · Restore · [Disk map](docs/tools/disk.png) · [Uninstaller](docs/tools/uninstall.png) · [Auto Sorter](docs/tools/sorter.png) · [Auto clicker](docs/tools/clicker.png) |
 | **Text & developer tools** (9) | [Word count](docs/tools/count.png) · [Letter case](docs/tools/case.png) · [Clean lines](docs/tools/lines.png) · [JSON formatter](docs/tools/json.png) · [Base64](docs/tools/b64.png) · [URL encoding](docs/tools/urlencode.png) · [Password maker](docs/tools/password.png) · [UUID generator](docs/tools/uuid.png) · [Unix time](docs/tools/epoch.png) |
 | **Everyday utilities** (5) | [Data size](docs/tools/units.png) · [Percentages](docs/tools/percent.png) · [Stopwatch](docs/tools/watch.png) · [Countdown](docs/tools/countdown.png) · [Random picker](docs/tools/draw.png) |
 
@@ -88,7 +88,7 @@ Save any clips you want to keep, then select **Update now** when prompted. QUANT
 
 ## Linux (beta)
 
-The Linux build is new and has mostly been tested on Arch, so expect rough edges and please report them. `quant-linux` has the same 99 tools with native back-ends for PipeWire/PulseAudio, Wayland and X11.
+The Linux build is new and has mostly been tested on Arch, so expect rough edges and please report them. `quant-linux` has the same 100 tools with native back-ends for PipeWire/PulseAudio, Wayland and X11.
 
 ```sh
 cargo build --release --bin quant-linux

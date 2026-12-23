@@ -1,6 +1,6 @@
 # QUANT 1.20.2
 
-QUANT je sada 99 nástrojů pro Windows x64. Spusť **QUANT.exe** vedle složky **tools**.
+QUANT je sada 100 nástrojů pro Windows x64. Spusť **QUANT.exe** vedle složky **tools**.
 
 ## Stažení
 

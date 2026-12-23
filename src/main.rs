@@ -421,6 +421,7 @@ struct App {
     tool: tools::Form,
     rescue: rescue::Files,
     limiter: limiter::Panel,
+    netcheck: quant::netcheck::Test,
     busy: bool,
     cancel: Arc<AtomicBool>,
     paths: Vec<PathBuf>,
@@ -523,6 +524,7 @@ impl App {
             tool: Default::default(),
             rescue: Default::default(),
             limiter: Default::default(),
+            netcheck: Default::default(),
             busy: false,
             cancel: Default::default(),
             paths: vec![],
@@ -740,6 +742,7 @@ impl eframe::App for App {
             .receive(&mut self.p.mic_trim, &mut self.p.mic_extra, &self.a.hub);
         if ctx.input(|i| i.viewport().close_requested()) {
             self.limiter.leave();
+            self.netcheck.stop();
             self.phone.stop();
             self.voice.stop();
             self.connect.stop();
