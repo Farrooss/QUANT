@@ -307,6 +307,8 @@ fn logo() -> IconData {
 struct Prefs {
     en: bool,
     compact: bool,
+    /// The window has any size and no Compact button.
+    free_size: bool,
     pinned: bool,
     toured: bool,
     greeting: bool,
@@ -353,6 +355,7 @@ impl Default for Prefs {
         Self {
             en: false,
             compact: true,
+            free_size: true,
             check_updates: true,
             pinned: false,
             toured: true,
@@ -376,6 +379,7 @@ impl Default for Prefs {
                 cycles: 0,
                 countdown: 3,
                 double: false,
+                stop: clicker::default_stop(),
             },
             category: 0,
             group: 0,
@@ -453,7 +457,7 @@ struct App {
     shot: shot::Panel,
     animate: Option<(Instant, Vec2, Vec2)>,
     /// Mode and scale of the size limits that Windows currently enforces.
-    limits: Option<(bool, f32)>,
+    limits: Option<(bool, bool, f32)>,
 }
 impl App {
     fn new(cc: &eframe::CreationContext, p: Prefs) -> Self {
@@ -938,17 +942,17 @@ fn main() -> eframe::Result {
         p.toured = false;
     }
     p.folder = system::shell_path(&p.folder);
-    let (min, max) = resize::limits(p.compact);
+    let (min, max) = resize::limits(p.compact, p.free_size);
     let mut viewport = ViewportBuilder::default()
         .with_title(title)
         .with_visible(!autostart_launch() || hello_launch(&p))
         .with_icon(logo())
         .with_decorations(false)
         .with_resizable(true)
-        .with_maximize_button(!p.compact)
+        .with_maximize_button(!p.compact || p.free_size)
         .with_min_inner_size(min)
-        .with_inner_size(resize::fit(p.compact, if p.compact { p.compact_size } else { p.size }));
-    if p.compact {
+        .with_inner_size(resize::fit(p.compact, p.free_size, if p.compact { p.compact_size } else { p.size }));
+    if p.compact && !p.free_size {
         viewport = viewport.with_max_inner_size(max);
     }
     if p.pinned {

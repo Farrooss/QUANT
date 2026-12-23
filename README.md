@@ -25,12 +25,12 @@ Press <kbd>Ctrl</kbd> + <kbd>M</kbd> to switch at any time. Both layouts include
     <th width="64%">Expanded</th>
   </tr>
   <tr>
-    <td valign="top">Keep a short list beside your game. Select <b>Expand</b> for more room.</td>
-    <td valign="top">Browse tools in two columns with descriptions. Select <b>Compact</b> to shrink the window.</td>
+    <td valign="top">Drag a corner to make the window narrow. You get a short list to keep beside your game.</td>
+    <td valign="top">Make the window wider to browse tools in two columns with descriptions.</td>
   </tr>
   <tr>
-    <td align="center" valign="top"><a href="docs/menu-compact.png"><img src="docs/menu-compact.png" alt="Compact QUANT menu with a single list and the Expand button" width="100%"></a></td>
-    <td align="center" valign="top"><a href="docs/menu.png"><img src="docs/menu.png" alt="Expanded QUANT menu with two columns and the Compact button" width="100%"></a></td>
+    <td align="center" valign="top"><a href="docs/menu-compact.png"><img src="docs/menu-compact.png" alt="Narrow QUANT menu with a single list" width="100%"></a></td>
+    <td align="center" valign="top"><a href="docs/menu.png"><img src="docs/menu.png" alt="Wide QUANT menu with two columns" width="100%"></a></td>
   </tr>
 </table>
 

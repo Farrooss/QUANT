@@ -7,7 +7,8 @@
 #include <windows.h>
 #include <wrl/client.h>
 #include <d3d11_4.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
+#include <d3dcompiler.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mferror.h>
@@ -15,6 +16,7 @@
 #include <codecapi.h>
 #include <strmif.h>
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -44,10 +46,88 @@ struct Params {
     unsigned monitor;
     unsigned long long window;
     unsigned fps, mbps, height;
-    int cursor, test, codec, preset, full;
+    int cursor, test, codec, preset, full, hdr;
 };
 enum Codec { AUTO = 0, NV_H264 = 1, NV_HEVC = 2, MF_HARDWARE = 3, MF_SOFTWARE = 4 };
 struct Packet { std::vector<unsigned char> bytes; long long ts = 0; bool key = false; };
+
+// Brightness of SDR white on an HDR monitor in scRGB units (1 = 80 nits). 0 when the monitor is not in HDR.
+static float hdrWhite(IDXGIAdapter* first, HMONITOR monitor) {
+    ComPtr<IDXGIFactory1> factory;
+    if (FAILED(first->GetParent(IID_PPV_ARGS(&factory)))) return 0;
+    bool hdr = false;
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT a = 0; !hdr && SUCCEEDED(factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf())); a++) {
+        ComPtr<IDXGIOutput> out;
+        for (UINT o = 0; SUCCEEDED(adapter->EnumOutputs(o, out.ReleaseAndGetAddressOf())); o++) {
+            ComPtr<IDXGIOutput6> out6; DXGI_OUTPUT_DESC1 d{};
+            if (SUCCEEDED(out.As(&out6)) && SUCCEEDED(out6->GetDesc1(&d)) && d.Monitor == monitor)
+                hdr = d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+        }
+    }
+    if (!hdr) return 0;
+    MONITORINFOEXW info{}; info.cbSize = sizeof(info);
+    UINT32 np = 0, nm = 0;
+    if (GetMonitorInfoW(monitor, &info) && !GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm)) {
+        std::vector<DISPLAYCONFIG_PATH_INFO> paths(np); std::vector<DISPLAYCONFIG_MODE_INFO> modes(nm);
+        if (!QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr)) for (UINT32 i = 0; i < np; i++) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
+            name.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(name), paths[i].sourceInfo.adapterId, paths[i].sourceInfo.id};
+            if (DisplayConfigGetDeviceInfo(&name.header) || wcscmp(name.viewGdiDeviceName, info.szDevice)) continue;
+            DISPLAYCONFIG_SDR_WHITE_LEVEL level{};
+            level.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, sizeof(level), paths[i].targetInfo.adapterId, paths[i].targetInfo.id};
+            if (!DisplayConfigGetDeviceInfo(&level.header) && level.SDRWhiteLevel) return level.SDRWhiteLevel / 1000.f;
+        }
+    }
+    return 2.5f; // 200 nits, close to the Windows default
+}
+// Linear scRGB from an HDR desktop to the SDR picture the encoder expects.
+// Colours up to 80 % of SDR white stay exact, brighter ones are compressed
+// instead of clipped, so highlights keep their detail.
+struct ToneMap {
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11Buffer> scale;
+    ToneMap(ID3D11Device* device, float white) {
+        static const char code[] = R"(
+Texture2D<float4> screen : register(t0);
+cbuffer Settings : register(b0) { float scale; };
+float4 vs(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3 : -1, i == 2 ? -3 : 1, 0, 1); }
+float4 ps(float4 p : SV_Position) : SV_Target {
+    float3 c = max(screen.Load(int3(p.xy, 0)).rgb * scale, 0);
+    float m = max(c.r, max(c.g, c.b));
+    if (m > 0.8) { float x = (m - 0.8) / 0.2; c *= (0.8 + 0.2 * x / (1 + x)) / m; }
+    return float4(c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055, 1);
+})";
+        HMODULE dll = LoadLibraryExW(L"d3dcompiler_47.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        auto compile = dll ? reinterpret_cast<pD3DCompile>(GetProcAddress(dll, "D3DCompile")) : nullptr;
+        if (!compile) throw -7;
+        ComPtr<ID3DBlob> v, p;
+        check(compile(code, sizeof(code) - 1, nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &v, nullptr));
+        check(compile(code, sizeof(code) - 1, nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &p, nullptr));
+        check(device->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &vs));
+        check(device->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &ps));
+        const float data[4] = {1 / white};
+        D3D11_BUFFER_DESC b{sizeof(data), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER};
+        D3D11_SUBRESOURCE_DATA init{data};
+        check(device->CreateBuffer(&b, &init, &scale));
+    }
+    void draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* from, ID3D11Texture2D* to, unsigned w, unsigned h) {
+        ComPtr<ID3D11ShaderResourceView> in; check(device->CreateShaderResourceView(from, nullptr, &in));
+        ComPtr<ID3D11RenderTargetView> out; check(device->CreateRenderTargetView(to, nullptr, &out));
+        const D3D11_VIEWPORT view{0, 0, float(w), float(h), 0, 1};
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->VSSetShader(vs.Get(), nullptr, 0); context->PSSetShader(ps.Get(), nullptr, 0);
+        context->PSSetConstantBuffers(0, 1, scale.GetAddressOf());
+        context->RSSetViewports(1, &view);
+        context->PSSetShaderResources(0, 1, in.GetAddressOf());
+        context->OMSetRenderTargets(1, out.GetAddressOf(), nullptr);
+        context->Draw(3, 0);
+        ID3D11ShaderResourceView* none = nullptr;
+        context->PSSetShaderResources(0, 1, &none);
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+    }
+};
 
 struct Encoder {
     virtual ~Encoder() {}
@@ -416,6 +496,9 @@ struct Desktop {
     ComPtr<ID3D11Texture2D> source;
     unsigned sourceW = 0, sourceH = 0;
     bool cursor = false, have = false;
+    // Set while the source is an HDR monitor.
+    std::unique_ptr<ToneMap> tone;
+    wdx::DirectXPixelFormat poolFormat = wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
     unsigned index = 0;
     // GPU conversion to NV12, rotated through a few textures for MFTs that keep a frame.
     ComPtr<ID3D11VideoDevice> videoDevice;
@@ -515,6 +598,10 @@ struct Desktop {
         video->VideoProcessorSetOutputBackgroundColor(processor.Get(), !full, &black);
     }
     void open(const Params& p) {
+        // C++/WinRT keeps capture factories for the whole process. Without this the
+        // last CoUninitialize unloads them and the next window capture crashes.
+        static CO_MTA_USAGE_COOKIE keep{};
+        static const HRESULT kept = CoIncrementMTAUsage(&keep); (void)kept;
         com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         check(MFStartup(MF_VERSION, MFSTARTUP_LITE)); mf = true;
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
@@ -526,8 +613,14 @@ struct Desktop {
         ComPtr<IDXGIAdapter> adapter; check(dx->GetAdapter(&adapter));
         DXGI_ADAPTER_DESC ad{}; check(adapter->GetDesc(&ad)); luid = ad.AdapterLuid;
         cursor = p.cursor != 0; fps = p.fps;
+        // Tests force the HDR path: a picture 2.5 times brighter, or an SDR desktop read as scRGB.
+        const auto hdr = [&](HMONITOR m) {
+            const float white = p.hdr ? (p.test ? 2.5f : 1.f) : hdrWhite(adapter.Get(), m);
+            if (white > 0) tone = std::make_unique<ToneMap>(device.Get(), white);
+        };
         if (p.test) {
             synthetic = 1;
+            if (p.hdr) hdr(nullptr);
             sourceW = unsigned(p.test) & ~1u; sourceH = unsigned(p.test) * 9 / 16 & ~1u;
         } else if (p.window) {
             window = reinterpret_cast<HWND>(p.window);
@@ -540,8 +633,9 @@ struct Desktop {
             runtime = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
             poolSize = item.Size();
             if (poolSize.Width < 2 || poolSize.Height < 2) throw -8;
-            pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
-                runtime, wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, poolSize);
+            hdr(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+            if (tone) poolFormat = wdx::DirectXPixelFormat::R16G16B16A16Float;
+            pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(runtime, poolFormat, 2, poolSize);
             session = pool.CreateCaptureSession(item);
             try { session.IsCursorCaptureEnabled(cursor); } catch (...) {}
             try { session.IsBorderRequired(false); } catch (...) {}
@@ -554,8 +648,20 @@ struct Desktop {
             bounds = d.DesktopCoordinates;
             sourceW = bounds.right - bounds.left; sourceH = bounds.bottom - bounds.top;
             if (!sourceW || !sourceH || sourceW % 2 || sourceH % 2 || sourceW > 8192 || sourceH > 8192) throw -3;
-            ComPtr<IDXGIOutput1> out1; check(out.As(&out1));
-            checkDesktop(out1->DuplicateOutput(device.Get(), &dup));
+            hdr(d.Monitor);
+            ComPtr<IDXGIOutput5> out5;
+            if (tone && SUCCEEDED(out.As(&out5))) {
+                // Windows hands out the HDR picture only to a per-monitor aware thread.
+                const auto before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                const DXGI_FORMAT wanted[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
+                const HRESULT hr = out5->DuplicateOutput1(device.Get(), 0, p.hdr ? 1 : 2, wanted, &dup);
+                if (before) SetThreadDpiAwarenessContext(before);
+                if (FAILED(hr)) dup.Reset();
+            }
+            if (!dup) {
+                ComPtr<IDXGIOutput1> out1; check(out.As(&out1));
+                checkDesktop(out1->DuplicateOutput(device.Get(), &dup));
+            }
         }
         // Up to 1080p the height is a limit. 1440p and 4K are exact and scale up
         // on the GPU: YouTube gives those uploads a better codec and bitrate.
@@ -610,6 +716,17 @@ struct Desktop {
         }
         throw error;
     }
+    // Takes over a captured picture, HDR or not.
+    void take(ID3D11Texture2D* from) {
+        D3D11_TEXTURE2D_DESC desc{}; from->GetDesc(&desc);
+        if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && tone) {
+            tone->draw(device.Get(), context.Get(), from, source.Get(), sourceW, sourceH);
+            return;
+        }
+        if (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) throw -6;
+        D3D11_BOX box{0, 0, 0, sourceW, sourceH, 1};
+        context->CopySubresourceRegion(source.Get(), 0, 0, 0, 0, from, 0, &box);
+    }
     void drawPointer(const CURSORINFO& ci) {
         ICONINFO icon{};
         if (!GetIconInfo(ci.hCursor, &icon)) return;
@@ -655,7 +772,15 @@ struct Desktop {
         if (synthetic) {
             ComPtr<ID3D11RenderTargetView> view; check(device->CreateRenderTargetView(source.Get(), nullptr, &view));
             const float color[] = {0.2f, 0.5f, (index % 30) / 30.f, 1.f};
-            context->ClearRenderTargetView(view.Get(), color);
+            if (tone) {
+                D3D11_TEXTURE2D_DESC t{}; source->GetDesc(&t); t.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+                ComPtr<ID3D11Texture2D> bright; check(device->CreateTexture2D(&t, nullptr, &bright));
+                ComPtr<ID3D11RenderTargetView> target; check(device->CreateRenderTargetView(bright.Get(), nullptr, &target));
+                float light[4] = {0, 0, 0, 1};
+                for (int i = 0; i < 3; i++) light[i] = 2.5f * (color[i] <= 0.04045f ? color[i] / 12.92f : std::pow((color[i] + 0.055f) / 1.055f, 2.4f));
+                context->ClearRenderTargetView(target.Get(), light);
+                take(bright.Get());
+            } else context->ClearRenderTargetView(view.Get(), color);
             if (cursor) {
                 CURSORINFO ci{}; ci.cbSize = sizeof(ci);
                 ci.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
@@ -677,7 +802,7 @@ struct Desktop {
             D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
             if (size.Width != poolSize.Width || size.Height != poolSize.Height) {
                 poolSize = size;
-                pool.Recreate(runtime, wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+                pool.Recreate(runtime, poolFormat, 2, size);
             }
             const unsigned w = std::min<unsigned>(std::max(size.Width, 2), desc.Width) & ~1u;
             const unsigned h = std::min<unsigned>(std::max(size.Height, 2), desc.Height) & ~1u;
@@ -686,8 +811,7 @@ struct Desktop {
                 sourceTexture();
                 prepareVideo();
             }
-            D3D11_BOX box{0, 0, 0, w, h, 1};
-            context->CopySubresourceRegion(source.Get(), 0, 0, 0, 0, texture.Get(), 0, &box);
+            take(texture.Get());
             frame.Close();
             converted = false;
             return have = true;
@@ -711,8 +835,8 @@ struct Desktop {
         } else {
             ComPtr<ID3D11Texture2D> texture; check(resource.As(&texture));
             D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
-            if (desc.Width != sourceW || desc.Height != sourceH || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) throw -6;
-            context->CopyResource(source.Get(), texture.Get());
+            if (desc.Width != sourceW || desc.Height != sourceH) throw -6;
+            take(texture.Get());
             covered = false;
             have = true;
         }

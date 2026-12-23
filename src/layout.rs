@@ -357,10 +357,11 @@ impl App {
         ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
         // The animation passes through sizes outside both modes.
         self.limits = None;
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(resize::limits(true).0));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(resize::limits(true, false).0));
         ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(Vec2::INFINITY));
         let size = resize::fit(
             self.p.compact,
+            self.p.free_size,
             if self.p.compact {
                 self.p.compact_size
             } else {
@@ -700,6 +701,9 @@ impl App {
                 continue;
             }
             let mode = k == "mode";
+            if mode && self.p.free_size {
+                continue;
+            }
             let glass = k == "glass";
             let show_mode = mode && (!small || !search_open);
             let show_search = glass && !small && !search_open && ww > 850.;
@@ -1540,13 +1544,16 @@ impl App {
             })
         {
             if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
+                if self.p.free_size {
+                    self.p.compact = ctx.input(|i| i.screen_rect().width()) < resize::NARROW;
+                }
                 if r.left() > -10000. {
                     self.p.positions[self.p.compact as usize] = Some(r.min.into());
                 }
             }
             let d = ctx.input(|i| i.screen_rect().size());
             // Skip the frame that still has the size of the other mode.
-            if (resize::fit(self.p.compact, d) - d).abs().max_elem() < 1. {
+            if (resize::fit(self.p.compact, self.p.free_size, d) - d).abs().max_elem() < 1. {
                 if self.p.compact {
                     self.p.compact_size = d.into()
                 } else {
@@ -1556,6 +1563,9 @@ impl App {
         }
         if self.animate.is_none() {
             self.limit_window(ctx);
+        }
+        if self.p.free_size {
+            self.free_window(ctx);
         }
         if self.vision.editor(ctx, self.p.en) {
             return;

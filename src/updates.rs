@@ -17,10 +17,10 @@ pub struct Panel {
 }
 /// What changed in this version, shown once after the update.
 const NEWS: [(&str, &str); 4] = [
-    ("Nový nástroj Dokumenty: převody PDF, Wordu a obrázků a text ze skenů.", "New Documents tool: convert PDF, Word and images, and get text from scans."),
-    ("Záznam umí Aktivní okno. Nahraje to, které je vpředu při startu.", "Recording has an Active window source. It records the one in front when you start."),
-    ("Autoclicker má pro každý bod vlastní tlačítko myši.", "Auto clicker can use a different mouse button for each point."),
-    ("Rychlost internetu funguje i na starších Windows 10 a obrázky mohou mít až 400 MP.", "Internet speed works on older Windows 10 too, and images can have up to 400 MP."),
+    ("Velikost okna měníš tažením za roh. Když ho zúžíš, přepne se na krátký seznam.", "Drag a corner to resize the window. Make it narrow and it turns into a short list."),
+    ("Záznam a klipy na HDR monitoru už nejsou vybledlé.", "Recordings and clips from an HDR monitor no longer turn white."),
+    ("Autoclicker má vlastní klávesu pro zastavení. Esc funguje vždy.", "Auto clicker lets you choose the stop key. Esc always works."),
+    ("Okno se nekreslí rychleji, než zvládne monitor. Opravený pád při opakovaném záznamu okna.", "The window no longer draws faster than your monitor. Fixed a crash when recording a window again."),
 ];
 fn version(s: &str) -> Option<[u32; 3]> {
     let v = s.strip_prefix('v').unwrap_or(s);

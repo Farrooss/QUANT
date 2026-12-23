@@ -1,4 +1,4 @@
-# QUANT 1.22.0
+# QUANT 1.23.0
 
 QUANT je sada 100 nástrojů pro Windows x64. Spusť **QUANT.exe** vedle složky **tools**.
 
@@ -125,7 +125,7 @@ Při výběru snímku videa použij časovou osu nebo zadej čas v sekundách. P
 
 Na kartě **Body** zvol **Vybrat body**. Najeď na cíl a stiskni F7. U kurzoru uvidíš souřadnice, počet bodů a potvrzení. F6 nebo Esc dokončí výběr. Dalším výběrem můžeš body přidat až do celkového počtu 100. Šipky mění pořadí, křížek odebere konkrétní bod. Číslo v ms nastavuje prodlevu po daném bodu.
 
-Na kartě **Nastavení** vyber tlačítko myši, dvojklik, prodlevu, počet cyklů a odpočet. Novou prodlevu můžeš přenést na všechny body. Bez bodů autoklikr kliká u kurzoru. Nula cyklů znamená běh až do zastavení. Po stisknutí **Spustit** přesuň kurzor nebo okno QUANT mimo cíle. F6 nebo Esc klikání zastaví.
+Na kartě **Nastavení** vyber tlačítko myši, dvojklik, prodlevu, počet cyklů a odpočet. Novou prodlevu můžeš přenést na všechny body. Bez bodů autoklikr kliká u kurzoru. Nula cyklů znamená běh až do zastavení. Po stisknutí **Spustit** přesuň kurzor nebo okno QUANT mimo cíle. F6 nebo Esc klikání zastaví. Místo F6 si v nastavení můžeš zvolit jinou klávesu.
 
 ## Barvy monitoru
 
@@ -237,7 +237,7 @@ Pokud Windows při zamknutí nebo přepnutí relace dočasně odmítne přístup
 
 ## Vývoj
 
-Po klonování repozitáře a instalaci [QUANT 1.22.0](https://github.com/noqter/QUANT/releases/tag/v1.22.0) spusť v kořeni projektu následující příkazy. Skript převezme jen potřebné nástroje z instalace a ověří každý soubor podle **tools.sha256**. Máš-li přenosný ZIP, můžeš místo přepínače **-Installed** použít **-Archive** s cestou k ZIPu.
+Po klonování repozitáře a instalaci [QUANT 1.23.0](https://github.com/noqter/QUANT/releases/tag/v1.23.0) spusť v kořeni projektu následující příkazy. Skript převezme jen potřebné nástroje z instalace a ověří každý soubor podle **tools.sha256**. Máš-li přenosný ZIP, můžeš místo přepínače **-Installed** použít **-Archive** s cestou k ZIPu.
 
 ```powershell
 .\restore-tools.ps1 -Installed

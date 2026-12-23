@@ -900,7 +900,7 @@ pub fn shortcut(app: &AppHandle, event: global_hotkey::GlobalHotKeyEvent) {
     }
 }
 fn fire(app: &AppHandle, i: usize) {
-    if super::clicker::ACTIVE.load(Ordering::SeqCst) && (down(0x75) || down(0x76) || down(0x1b)) {
+    if super::clicker::ACTIVE.load(Ordering::SeqCst) && (super::clicker::stop_held() || down(0x76)) {
         return;
     }
     if i == 3 {
@@ -925,7 +925,7 @@ pub enum Binding {
     Chord(u8, Vec<u16>),
     Mouse(u8, u8, Vec<u16>),
 }
-fn vk(name: &str) -> Result<u16> {
+pub(super) fn vk(name: &str) -> Result<u16> {
     if name.len() == 1 && name.as_bytes()[0].is_ascii_alphanumeric() {
         return Ok(name.as_bytes()[0].to_ascii_uppercase() as u16);
     }

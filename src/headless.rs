@@ -184,7 +184,7 @@ fn preview() {
             Ok(s) => {
                 let (w, h) = s.split_once('x').unwrap();
                 let s = vec2(w.parse().unwrap(), h.parse().unwrap());
-                if resize::fit(small, s) != s {
+                if (s.x < resize::NARROW) != small {
                     continue;
                 }
                 s
@@ -564,6 +564,7 @@ fn preview() {
 #[test]
 fn navigation_without_window() {
     let mut a = mock();
+    a.p.free_size = false;
     let ctx = a.a.ctx.clone();
     let frame = |app: &mut App, p: Option<(f32, f32, bool)>| {
         let mut input = RawInput {
@@ -668,6 +669,7 @@ fn search_input_navigation_and_clear() {
         (false, vec2(980., 660.), 672., 676.),
     ] {
         let mut a = mock();
+        a.p.free_size = false;
         a.p.compact = small;
         let ctx = a.a.ctx.clone();
         let frame = |app: &mut App, events: Vec<E>| {
@@ -1370,8 +1372,57 @@ fn picking_feedback_and_stop() {
 }
 
 #[test]
+fn free_window_picks_the_layout_by_width() {
+    let mut a = mock();
+    let ctx = a.a.ctx.clone();
+    for (size, small) in [([700., 420.], false), ([500., 900.], true), ([580., 300.], false)] {
+        for _ in 0..2 {
+            a.first = false;
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                ..Default::default()
+            };
+            input.viewports.entry(ViewportId::ROOT).or_default().outer_rect =
+                Some(Rect::from_min_size(Pos2::ZERO, size.into()));
+            let _ = ctx.run(input, |ctx| a.draw(ctx));
+        }
+        assert_eq!(a.p.compact, small, "{size:?}");
+        assert_eq!(if small { a.p.compact_size } else { a.p.size }, size);
+    }
+}
+
+#[test]
+fn clicker_stop_key_can_be_changed() {
+    use eframe::egui::Event as E;
+    let mut a = mock();
+    a.p.compact = false;
+    a.page = "tool".into();
+    a.selected = 1;
+    a.click_session.tab = 1;
+    pointer_frame(&mut a, Pos2::ZERO, None);
+    for (key, expected) in [(Key::Q, "Q"), (Key::F7, "Q"), (Key::Num5, "5"), (Key::F9, "F9")] {
+        a.click_session.binding = true;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(980., 660.))),
+            events: vec![E::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+            ..Default::default()
+        };
+        let _ = a.a.ctx.clone().run(input, |ctx| a.draw(ctx));
+        assert_eq!(a.p.plan.stop, expected);
+        assert!(!a.click_session.binding);
+    }
+}
+
+#[test]
 fn compact_resize_keeps_window_visible() {
     let mut a = mock();
+    a.p.free_size = false;
     let at = pos2(388., 18.);
     pointer_frame(&mut a, at, None);
     pointer_frame(&mut a, at, Some(true));
@@ -1444,6 +1495,7 @@ fn native_tray_resize() {
         opts,
         Box::new(|cc| {
             let mut app = mock();
+            app.p.free_size = false;
             app.a.ctx = cc.egui_ctx.clone();
             app.icons = layout::theme(&app.a.ctx);
             let RawWindowHandle::Win32(h) = cc.window_handle().unwrap().as_raw() else {
@@ -1490,7 +1542,9 @@ fn native_live_resize() {
             let (h, seen, ctx) = (self.app.a.hwnd, self.seen.clone(), ctx.clone());
             let scale = ctx.pixels_per_point();
             let report = self.report.clone();
-            let sizes = if self.app.p.compact {
+            let sizes = if self.app.p.free_size {
+                [vec2(476., 300.), vec2(1180., 860.)]
+            } else if self.app.p.compact {
                 [vec2(476., 300.), vec2(560., 700.)]
             } else {
                 [vec2(820., 480.), vec2(1300., 860.)]
@@ -1599,7 +1653,7 @@ fn native_live_resize() {
             });
         }
     }
-    for compact in [false, true] {
+    for (compact, free) in [(false, false), (true, false), (true, true)] {
         let report = Report::default();
         let result = report.clone();
         let opts = eframe::NativeOptions {
@@ -1621,6 +1675,8 @@ fn native_live_resize() {
                 app.a.ctx = cc.egui_ctx.clone();
                 app.icons = layout::theme(&app.a.ctx);
                 app.p.compact = compact;
+                app.p.free_size = free;
+                app.first = false;
                 let RawWindowHandle::Win32(h) = cc.window_handle().unwrap().as_raw() else {
                     unreachable!()
                 };
@@ -1641,9 +1697,9 @@ fn native_live_resize() {
             edges.map(|v| v as u32),
             [HTLEFT, HTRIGHT, HTTOP, HTBOTTOM, HTBOTTOMRIGHT, HTCLIENT]
         );
-        let (min, max) = resize::limits(compact);
+        let (min, max) = resize::limits(compact, free);
         assert!((ends[0] - min).abs().max_elem() < 2., "{ends:?}");
-        if compact {
+        if compact && !free {
             assert!((ends[1] - max).abs().max_elem() < 2., "{ends:?}");
         } else {
             assert!(ends[1].x > 1000. || ends[1].x == 0., "{ends:?}");

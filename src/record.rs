@@ -1583,20 +1583,22 @@ impl App {
         let en = self.p.en;
         let t = |a, b| tr(en, a, b);
         let small = self.p.compact;
-        let (_, r) = row(
-            ui,
-            t("Velikost okna", "Window size"),
-            "",
-            if small { 116. } else { 166. },
-            true,
-        );
-        for (i, s) in [t("Malé", "Small"), t("Velké", "Large")].iter().enumerate() {
-            let w = (r.width() - 6.) / 2.;
-            let rect =
-                Rect::from_min_size(r.min + vec2(i as f32 * (w + 6.), 0.), vec2(w, r.height()));
-            let active = small == (i == 0);
-            if controls::choice(ui, rect, s, active).clicked() && !active {
-                self.toggle()
+        if !self.p.free_size {
+            let (_, r) = row(
+                ui,
+                t("Velikost okna", "Window size"),
+                "",
+                if small { 116. } else { 166. },
+                true,
+            );
+            for (i, s) in [t("Malé", "Small"), t("Velké", "Large")].iter().enumerate() {
+                let w = (r.width() - 6.) / 2.;
+                let rect =
+                    Rect::from_min_size(r.min + vec2(i as f32 * (w + 6.), 0.), vec2(w, r.height()));
+                let active = small == (i == 0);
+                if controls::choice(ui, rect, s, active).clicked() && !active {
+                    self.toggle()
+                }
             }
         }
         let (_, r) = row(
@@ -1651,6 +1653,16 @@ impl App {
             t(
                 "Otevře složku s výsledkem.",
                 "Open the output folder with the file selected.",
+            ),
+            true,
+        );
+        setting(
+            ui,
+            &mut self.p.free_size,
+            t("Velikost tažením", "Resize by dragging"),
+            t(
+                "Táhni za roh. Vypni pro tlačítko Malé menu.",
+                "Drag a corner. Off brings back Compact.",
             ),
             true,
         );
@@ -1825,16 +1837,16 @@ impl App {
         };
         let detail = if s.picking {
             t(
-                "F7 přidá bod   ·   F6 nebo Esc dokončí výběr",
-                "F7 adds a point   ·   F6 or Esc finishes",
+                "F7 přidá bod   ·   {} nebo Esc dokončí výběr",
+                "F7 adds a point   ·   {} or Esc finishes",
             )
-            .into()
+            .replace("{}", &p.stop)
         } else if s.running {
             t(
-                "F6 nebo Esc okamžitě zastaví klikání",
-                "F6 or Esc stops clicking",
+                "{} nebo Esc okamžitě zastaví klikání",
+                "{} or Esc stops clicking",
             )
-            .into()
+            .replace("{}", &p.stop)
         } else {
             let cycles = if p.cycles == 0 {
                 t("bez limitu", "continuous").to_owned()
@@ -1847,9 +1859,11 @@ impl App {
                 t("vlastní prodlevy", "per-point delays").to_owned()
             };
             format!(
-                "{delay}   ·   {cycles}   ·   {} {} s",
+                "{delay}   ·   {cycles}   ·   {} {} s   ·   {} {}",
                 t("start za", "start in"),
-                p.countdown
+                p.countdown,
+                "stop",
+                p.stop
             )
         };
         if !small || s.tab == 0 || s.active() {
@@ -1964,6 +1978,38 @@ impl App {
                 ],
             );
             switch(ui, &mut p.double, t("Dvojklik", "Double click"));
+            let (_, area) = controls::row(
+                ui,
+                t("Klávesa pro zastavení", "Stop key"),
+                "",
+                if small { 90. } else { 130. },
+                false,
+            );
+            let label = if s.binding { "…" } else { p.stop.as_str() };
+            if place(ui, area, Button::new(label))
+                .on_hover_text(t(
+                    "Klikni a stiskni klávesu. Esc zastaví klikání vždy.",
+                    "Click, then press a key. Esc always stops clicking.",
+                ))
+                .clicked()
+            {
+                s.binding = !s.binding;
+            }
+            if s.binding
+                && let Some(key) = ui.input(|i| {
+                    i.events.iter().find_map(|e| match e {
+                        EventKey::Key { key, pressed: true, .. } => {
+                            Some(format!("{key:?}").replace("Num", ""))
+                        }
+                        _ => None,
+                    })
+                })
+            {
+                s.binding = false;
+                if clicker::stop_key(&key).is_some() {
+                    p.stop = key;
+                }
+            }
             number(
                 ui,
                 t("Prodleva (ms)", "Delay (ms)"),
@@ -2014,7 +2060,7 @@ impl App {
                 "Bez bodů kliká na aktuální pozici kurzoru.",
                 "With no points, clicks follow the cursor.",
             ));
-            ui.colored_label(MUTED,t("Klikni na Vybrat body. Najeď na místo a stiskni F7 pro každý bod. Výběr dokončíš klávesou F6.","Choose Pick points. Move the cursor and press F7 at each target. Press F6 to finish."));
+            ui.colored_label(MUTED,t("Klikni na Vybrat body. Najeď na místo a stiskni F7 pro každý bod. Výběr dokončíš klávesou Esc.","Choose Pick points. Move the cursor and press F7 at each target. Press Esc to finish."));
             return;
         }
         ui.horizontal(|ui| {

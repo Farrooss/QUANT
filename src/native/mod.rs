@@ -14,6 +14,7 @@ struct Params {
     codec: i32,
     preset: i32,
     full: i32,
+    hdr: i32,
 }
 unsafe extern "C" {
     fn vx_open(
@@ -67,6 +68,10 @@ impl Drop for Encoder {
 impl Encoder {
     /// `test` > 0 encodes generated frames of that width instead of a display.
     fn open(cfg: &Options, test: u32) -> Result<Self> {
+        Self::open_as(cfg, test, false)
+    }
+    /// `hdr` forces the HDR path, so tests can run it on an SDR monitor.
+    fn open_as(cfg: &Options, test: u32, hdr: bool) -> Result<Self> {
         let p = Params {
             monitor: cfg.monitor,
             window: cfg.window as u64,
@@ -82,6 +87,7 @@ impl Encoder {
                 _ => 1,
             },
             full: cfg.full_color as i32,
+            hdr: hdr as i32,
         };
         let mut e = Self {
             ptr: std::ptr::null_mut(),
@@ -1353,6 +1359,78 @@ mod tests {
             }
             println!("{packets} packets, {:?} per frame", busy / 60);
             assert!(packets >= if repeat { 55 } else { 2 }, "{packets}");
+        }
+    }
+    /// First picture of a capture as RGB.
+    fn picture(cfg: &Options, test: u32, hdr: bool) -> Vec<u8> {
+        let mut e = Encoder::open_as(cfg, test, hdr).unwrap();
+        let mut data = Vec::new();
+        for i in 0..30u64 {
+            e.frame(i == 0, true, i * 16).unwrap();
+            while let Some(f) = e.packet() {
+                data.extend_from_slice(&f.data);
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (raw, out) = (dir.path().join("a.bin"), dir.path().join("a.rgb"));
+        std::fs::write(&raw, data).unwrap();
+        let ok = std::process::Command::new("tools/ffmpeg.exe")
+            .args(["-v", "error", "-i"])
+            .arg(&raw)
+            .args(["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo"])
+            .arg(&out)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        std::fs::read(out).unwrap()
+    }
+    /// The tone curve of the shader for one pixel.
+    fn toned(p: &[u8]) -> [f32; 3] {
+        let c = [0, 1, 2].map(|i| {
+            let v = p[i] as f32 / 255.;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        });
+        let m = c[0].max(c[1]).max(c[2]);
+        let x = (m - 0.8) / 0.2;
+        let k = if m > 0.8 { (0.8 + 0.2 * x / (1. + x)) / m } else { 1. };
+        c.map(|v| {
+            let v = v * k;
+            255. * if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1. / 2.4) - 0.055 }
+        })
+    }
+    fn difference(sdr: &[u8], hdr: &[u8]) -> f32 {
+        assert_eq!(sdr.len(), hdr.len());
+        let sum: f32 = sdr
+            .chunks(3)
+            .zip(hdr.chunks(3))
+            .map(|(a, b)| {
+                let a = toned(a);
+                (0..3).map(|i| (a[i] - b[i] as f32).abs()).sum::<f32>()
+            })
+            .sum();
+        sum / sdr.len() as f32
+    }
+    #[test]
+    #[ignore = "Requires NVIDIA. Captures the real desktop and window as HDR"]
+    fn hdr_keeps_sdr_colours() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
+        let cfg = Options {
+            bitrate: 80,
+            cursor: false,
+            ..Default::default()
+        };
+        // 2.5 times brighter than SDR, the way Windows shows the desktop in HDR.
+        let (a, b) = (picture(&cfg, 640, false), picture(&cfg, 640, true));
+        println!("generated: {:?} {:?} {}", &a[..3], &b[..3], difference(&a, &b));
+        assert!(difference(&a, &b) < 2.);
+        let class: Vec<u16> = "Progman\0".encode_utf16().collect();
+        let window = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) } as usize;
+        for window in [0, window] {
+            let cfg = Options { window, ..cfg.clone() };
+            let (a, b) = (picture(&cfg, 0, false), picture(&cfg, 0, true));
+            println!("window {window}: {}", difference(&a, &b));
+            assert!(difference(&a, &b) < 4.);
         }
     }
     /// Load of the video encoder: run with nvidia-smi dmon -s u next to it.

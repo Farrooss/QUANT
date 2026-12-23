@@ -2,7 +2,7 @@ use super::AppHandle;
 use quant::engine::Result;
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::atomic::{AtomicBool, Ordering::SeqCst},
+    sync::atomic::{AtomicBool, AtomicU16, Ordering::SeqCst},
     thread,
     time::{Duration, Instant},
 };
@@ -20,6 +20,8 @@ pub struct Session {
     pub done: u64,
     pub tab: usize,
     pub confirm_clear: bool,
+    /// Waiting for a new stop key.
+    pub binding: bool,
     pub status: String,
 }
 impl Session {
@@ -78,7 +80,14 @@ pub struct Plan {
     pub cycles: u32,
     pub countdown: u32,
     pub double: bool,
+    /// Key that stops clicking. Escape always works too.
+    #[serde(default = "default_stop")]
+    pub stop: String,
 }
+pub fn default_stop() -> String {
+    "F6".into()
+}
+static STOP: AtomicU16 = AtomicU16::new(VK_F6);
 impl Plan {
     fn validate(&self) -> Result<()> {
         if self.points.len() > 100
@@ -110,8 +119,16 @@ impl Plan {
 fn held(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key as i32) < 0 }
 }
+/// True while the user holds a key that ends clicking.
+pub fn stop_held() -> bool {
+    held(VK_ESCAPE) || held(STOP.load(SeqCst))
+}
+/// Code of a key that can stop clicking. F7 adds points and Escape always stops.
+pub fn stop_key(name: &str) -> Option<u16> {
+    super::capture::vk(name).ok().filter(|k| *k != VK_F7 && *k != VK_ESCAPE)
+}
 fn stopped() -> bool {
-    CANCEL.load(SeqCst) || held(VK_ESCAPE) || held(VK_F6)
+    CANCEL.load(SeqCst) || stop_held()
 }
 fn pause(ms: u32) -> bool {
     let end = Instant::now() + Duration::from_millis(ms as u64);
@@ -204,7 +221,7 @@ fn run(app: &AppHandle, p: &Plan) -> Result<()> {
     }
     Ok(())
 }
-fn collect(app: &AppHandle, max: usize, en: bool) -> Result<()> {
+fn collect(app: &AppHandle, max: usize, en: bool, stop: &str) -> Result<()> {
     let mut hud = super::point_hud::Hud::new();
     let mut flash = None::<Instant>;
     let mut before = held(VK_F7);
@@ -222,6 +239,7 @@ fn collect(app: &AppHandle, max: usize, en: bool) -> Result<()> {
             100 - left,
             flash.is_some_and(|t| t.elapsed() < Duration::from_millis(480)),
             en,
+            stop,
         );
         before = key;
         thread::sleep(Duration::from_millis(13));
@@ -234,9 +252,11 @@ pub fn click_start(app: AppHandle, plan: Plan, pick: bool, en: bool) -> Result<(
         return Err("active".into());
     }
     CANCEL.store(false, SeqCst);
+    STOP.store(stop_key(&plan.stop).unwrap_or(VK_F6), SeqCst);
+    let stop = if stop_key(&plan.stop).is_some() { plan.stop.clone() } else { default_stop() };
     thread::spawn(move || {
         let result = if pick {
-            collect(&app, 100 - plan.points.len(), en)
+            collect(&app, 100 - plan.points.len(), en, &stop)
         } else {
             run(&app, &plan)
         };
@@ -260,6 +280,7 @@ mod tests {
             cycles: 2,
             countdown: 3,
             double: false,
+            stop: default_stop(),
         };
         assert!(p.validate().is_ok());
         assert_eq!(p.step(0).1, 150);
@@ -292,6 +313,39 @@ mod tests {
         assert!(p.validate().is_err());
     }
     #[test]
+    fn stop_key_is_checked_and_old_plans_keep_f6() {
+        assert_eq!(stop_key("F6"), Some(VK_F6));
+        assert_eq!(stop_key("Q"), Some(b'Q' as u16));
+        for bad in ["F7", "Escape", "", "nonsense"] {
+            assert_eq!(stop_key(bad), None, "{bad}");
+        }
+        let old = r#"{"points":[],"button":"left","interval":100,"cycles":0,"countdown":3,"double":false}"#;
+        assert_eq!(serde_json::from_str::<Plan>(old).unwrap().stop, "F6");
+    }
+    #[test]
+    #[ignore = "Presses F24 for a moment"]
+    fn chosen_key_stops_a_running_plan() {
+        let press = |flags| unsafe {
+            let input = INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT { wVk: VK_F24, dwFlags: flags, ..Default::default() },
+                },
+            };
+            assert_eq!(SendInput(1, &input, size_of::<INPUT>() as i32), 1);
+        };
+        STOP.store(stop_key("F24").unwrap(), SeqCst);
+        assert!(pause(50));
+        let start = Instant::now();
+        let waiting = thread::spawn(|| pause(3000));
+        thread::sleep(Duration::from_millis(100));
+        press(0);
+        let finished = waiting.join().unwrap();
+        press(KEYEVENTF_KEYUP);
+        STOP.store(VK_F6, SeqCst);
+        assert!(!finished && start.elapsed() < Duration::from_millis(1000));
+    }
+    #[test]
     fn each_step_can_pick_its_own_button() {
         let mut p = Plan {
             points: vec![None, Some(Button::Right), None]
@@ -308,6 +362,7 @@ mod tests {
             cycles: 0,
             countdown: 3,
             double: false,
+            stop: default_stop(),
         };
         assert_eq!(p.button_for(p.step(0).0), Button::Left);
         assert_eq!(p.button_for(p.step(1).0), Button::Right);

@@ -92,7 +92,7 @@ impl Hud {
             Self { window, last: None }
         }
     }
-    pub fn update(&mut self, p: POINT, count: usize, saved: bool, en: bool) {
+    pub fn update(&mut self, p: POINT, count: usize, saved: bool, en: bool, stop: &str) {
         let h = self.window;
         if h.is_null() {
             return;
@@ -113,7 +113,7 @@ impl Hud {
                 (false, true) => "F7 Add",
                 (false, false) => "F7 Přidat",
             };
-            let end = if en { "F6 Done" } else { "F6 Konec" };
+            let end = format!("{stop} {}", if en { "Done" } else { "Konec" });
             let text: Vec<u16> = format!(
                 "{label}   ·   {count}/100   ·   {}, {}   ·   {end}",
                 p.x, p.y

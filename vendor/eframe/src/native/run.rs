@@ -187,6 +187,15 @@ impl<T: WinitApp> WinitAppWrapper<T> {
                     } else {
                         FRAME
                     };
+                    // Drawing faster than the monitor refreshes can tear.
+                    let refresh = self
+                        .winit_app
+                        .window(*window_id)
+                        .and_then(|w| w.current_monitor()?.refresh_rate_millihertz())
+                        .filter(|hz| *hz >= 20_000);
+                    let frame = refresh.map_or(frame, |hz| {
+                        frame.max(std::time::Duration::from_nanos(1_000_000_000_000 / u64::from(hz)))
+                    });
                     if now < *last + frame {
                         *repaint_time = *last + frame;
                         return true;
