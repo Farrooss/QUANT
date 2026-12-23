@@ -68,3 +68,31 @@ jobs:
           name: QUANT-linux-x86_64
           path: dist/*.AppImage
           if-no-files-found: error
+  start:
+    # A newer system without the build packages or any AppImage workaround.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: QUANT-linux-x86_64
+      - name: Start the AppImage like a user
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool imagemagick
+          dpkg -l | grep -E 'libfuse|libxkbcommon' || true
+          Xvfb :9 -screen 0 1280x800x24 &
+          sleep 2
+          export DISPLAY=:9
+          chmod +x QUANT-*.AppImage
+          ./QUANT-*.AppImage &
+          sleep 15
+          xdotool search --name QUANT
+          import -window root window.png
+          test "$(identify -format %k window.png)" -gt 100
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: window-24.04
+          path: window.png

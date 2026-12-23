@@ -90,6 +90,15 @@ Save any clips you want to keep, then select **Update now** when prompted. QUANT
 
 The Linux build is new and has mostly been tested on Arch, so expect rough edges and please report them. `quant-linux` has the same 100 tools with native back-ends for PipeWire/PulseAudio, Wayland and X11.
 
+[Download the AppImage](https://github.com/noqter/QUANT/releases/latest/download/QUANT-Linux-x86_64.AppImage), then run:
+
+```sh
+chmod +x QUANT-Linux-x86_64.AppImage
+./QUANT-Linux-x86_64.AppImage
+```
+
+It needs `ffmpeg`, `yt-dlp` and `node` from your system for most tools. To build it yourself:
+
 ```sh
 cargo build --release --bin quant-linux
 ./target/release/quant-linux

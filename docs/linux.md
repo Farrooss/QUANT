@@ -32,6 +32,9 @@ application.
 
 ### AppImage
 
+Ready-made: [QUANT-Linux-x86_64.AppImage](https://github.com/noqter/QUANT/releases/latest/download/QUANT-Linux-x86_64.AppImage).
+Make it executable with `chmod +x` and run it.
+
 [`packaging/linux/build-appimage.sh`](../packaging/linux/build-appimage.sh)
 writes `dist/QUANT-<version>-x86_64.AppImage`. It needs
 [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) on `PATH` or in
