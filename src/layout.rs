@@ -31,6 +31,10 @@ pub fn set_accent(c: Option<[u8; 3]>) {
 pub fn tr(en: bool, c: &'static str, e: &'static str) -> &'static str {
     if en { e } else { c }
 }
+/// A size of the expanded layout, from `tight` in a small window to `full`.
+fn roomy(width: f32, tight: f32, full: f32) -> f32 {
+    remap_clamp(width, 760.0..=980.0, tight..=full)
+}
 pub fn theme(ctx: &Context) -> HashMap<String, TextureHandle> {
     // QUANT has only a dark look. Without this egui follows Windows and replaces
     // the style below with its own light one, under the same white labels.
@@ -272,13 +276,14 @@ pub(super) fn matches_query(t: &V, q: &str) -> bool {
     let text = fold(&format!("{} {} {}", t["title"], t["tags"], t["sub"]));
     q.split_whitespace().all(|word| text.contains(word))
 }
-// Keep the scrollbar in the window gutter, outside the clickable cards and stars.
+// Keep the scrollbar in the window gutter, outside the clickable cards and stars
+// and inside the edge that resizes the window.
 fn scroll(ui: &mut Ui, key: impl std::hash::Hash, reset: bool, draw: impl FnOnce(&mut Ui)) {
     // A new page rises into place. The header and the menu stay still.
     let shown = controls::enter(ui.ctx(), Id::new("page"), Id::new(&key).value());
     let mut region = ui.available_rect_before_wrap();
     region.min.y += (10. * (1. - shown)).round();
-    let full = region.with_max_x(ui.ctx().input(|i| i.screen_rect().right()) - 3.);
+    let full = region.with_max_x(ui.ctx().input(|i| i.screen_rect().right()) - resize::EDGE as f32);
     let mut surface = ui.new_child(UiBuilder::new().max_rect(full));
     let theme = ui.style().clone();
     let colors = &mut surface.visuals_mut().widgets;
@@ -342,18 +347,26 @@ impl App {
             return;
         }
         // Native SW_RESTORE after a tray launch does not update winit's
-        // VISIBLE flag. Resizable reapplies it, hiding the restored window.
+        // VISIBLE flag. Resizable and the size limits reapply it, hiding the
+        // restored window.
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
         }
         self.p.compact = !self.p.compact;
         ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
-        let size = if self.p.compact {
-            vec2(476., 300.)
-        } else {
-            Vec2::from(self.p.size).max(vec2(580., 340.))
-        };
+        // The animation passes through sizes outside both modes.
+        self.limits = None;
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(resize::limits(true).0));
+        ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(Vec2::INFINITY));
+        let size = resize::fit(
+            self.p.compact,
+            if self.p.compact {
+                self.p.compact_size
+            } else {
+                self.p.size
+            },
+        );
         self.animate = Some((Instant::now(), r.size(), size));
         let saved = self.p.positions[self.p.compact as usize].map(Pos2::from);
         if let Some(at) = self.window_anchor(saved, size) {
@@ -457,12 +470,8 @@ impl App {
         let r = ui.max_rect();
         let hh = if small {
             45.
-        } else if r.width() < 150. {
-            59.
-        } else if r.width() < 180. {
-            70.
         } else {
-            86.
+            roomy(ui.ctx().screen_rect().width(), 59., 86.)
         };
         let ox = if small || r.width() < 150. { 7. } else { 13. };
         let state = self.a.hub.view();
@@ -956,7 +965,8 @@ impl App {
         }
         let en = self.p.en;
         let gap = if small { 5. } else { 10. };
-        let w = (ui.available_width() - 3. * gap) / 4.;
+        let cells = flow::columns(ui.available_width(), 0., gap, 4);
+        let w = cells[0].width();
         let h = if small {
             43.
         } else if w < 140. {
@@ -975,7 +985,7 @@ impl App {
             .1;
         for (i, &(key, name)) in groups.iter().enumerate() {
             let rect = Rect::from_min_size(
-                area.min + vec2((i % 4) as f32 * (w + gap), (i / 4) as f32 * (h + gap)),
+                area.min + vec2(cells[i % 4].left(), (i / 4) as f32 * (h + gap)),
                 vec2(w, h),
             );
             let tint = match key {
@@ -1139,19 +1149,21 @@ impl App {
             |ui| {
                 let screen = ui.ctx().input(|i| i.screen_rect().size());
 
-                let n = if small {
-                    1
-                } else {
-                    ((ui.available_width() + 8.) / 310.).floor().clamp(1., 4.) as usize
-                };
-                let n = if online { n.min(2) } else { n };
                 let gap = if small { 0. } else { 8. };
+                let most = if small {
+                    1
+                } else if online {
+                    2
+                } else {
+                    4
+                };
+                let cells = flow::columns(ui.available_width(), 302., gap, most);
+                let n = cells.len();
                 ui.spacing_mut().item_spacing.y = gap;
-                let w = (ui.available_width() - gap * (n - 1) as f32) / n as f32;
                 let h = if small {
                     if cats { 44. } else { 50. }
                 } else {
-                    if screen.x >= 900. { 68. } else { 60. }
+                    roomy(screen.x, 60., 68.)
                 };
                 let mut count = 0;
                 let mut row = Rect::NOTHING;
@@ -1220,9 +1232,10 @@ impl App {
                     if count % n == 0 {
                         row = ui.allocate_space(vec2(ui.available_width(), h)).1;
                     }
+                    let cell = cells[count % n];
                     let rect = Rect::from_min_size(
-                        row.min + vec2((count % n) as f32 * (w + gap), 0.),
-                        vec2(w, h),
+                        row.min + vec2(cell.left(), 0.),
+                        vec2(cell.width(), h),
                     );
                     count += 1;
                     if !ui.is_rect_visible(rect) {
@@ -1516,7 +1529,6 @@ impl App {
             ));
             if x >= 1. {
                 self.animate = None;
-                ctx.send_viewport_cmd(ViewportCommand::Resizable(!self.p.compact));
             } else {
                 ctx.request_repaint()
             }
@@ -1532,12 +1544,18 @@ impl App {
                     self.p.positions[self.p.compact as usize] = Some(r.min.into());
                 }
             }
-            if !self.p.compact {
-                let d = ctx.input(|i| i.screen_rect().size());
-                if d.x >= 476. && d.y >= 300. {
+            let d = ctx.input(|i| i.screen_rect().size());
+            // Skip the frame that still has the size of the other mode.
+            if (resize::fit(self.p.compact, d) - d).abs().max_elem() < 1. {
+                if self.p.compact {
+                    self.p.compact_size = d.into()
+                } else {
                     self.p.size = d.into()
                 }
             }
+        }
+        if self.animate.is_none() {
+            self.limit_window(ctx);
         }
         if self.vision.editor(ctx, self.p.en) {
             return;
@@ -1613,25 +1631,10 @@ impl App {
             self.toggle()
         }
         let screen = ctx.input(|i| i.screen_rect().size());
-        let pad = if small {
-            14.
-        } else if screen.x <= 760. {
-            15.
-        } else if screen.x <= 920. {
-            20.
-        } else {
-            28.
-        };
+        // Sizes slide with the window instead of jumping at fixed widths.
+        let pad = if small { 14. } else { roomy(screen.x, 15., 28.) };
         SidePanel::left("nav")
-            .exact_width(if small {
-                129.
-            } else if screen.x <= 760. {
-                140.
-            } else if screen.x <= 920. {
-                165.
-            } else {
-                189.
-            })
+            .exact_width(flow::sidebar(screen, small))
             .resizable(false)
             .frame(Frame::new().fill(Color32::from_rgb(16, 16, 19)))
             .show(ctx, |ui| self.nav(ui));
@@ -1653,15 +1656,7 @@ impl App {
                 let r = ui
                     .allocate_space(vec2(
                         ui.available_width(),
-                        if small {
-                            45.
-                        } else if screen.x <= 760. {
-                            57.
-                        } else if screen.x <= 920. {
-                            66.
-                        } else {
-                            81.
-                        },
+                        if small { 45. } else { roomy(screen.x, 57., 81.) },
                     ))
                     .1;
                 self.header(ui, r);

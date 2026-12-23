@@ -7,6 +7,7 @@ mod cues;
 mod deck;
 mod display;
 mod firewall;
+mod flow;
 mod layout;
 mod look;
 mod limiter;
@@ -19,6 +20,7 @@ mod point_hud;
 mod popup;
 mod record;
 mod rescue;
+mod resize;
 mod share;
 mod shot;
 mod sorter;
@@ -320,6 +322,7 @@ struct Prefs {
     reveal_result: bool,
     positions: [Option<[f32; 2]>; 2],
     size: [f32; 2],
+    compact_size: [f32; 2],
     plan: clicker::Plan,
     category: usize,
     group: usize,
@@ -365,6 +368,7 @@ impl Default for Prefs {
             reveal_result: false,
             positions: [None, None],
             size: [980., 660.],
+            compact_size: [476., 300.],
             plan: clicker::Plan {
                 points: vec![],
                 button: "left".into(),
@@ -447,6 +451,8 @@ struct App {
     share: share::Panel,
     shot: shot::Panel,
     animate: Option<(Instant, Vec2, Vec2)>,
+    /// Mode and scale of the size limits that Windows currently enforces.
+    limits: Option<(bool, f32)>,
 }
 impl App {
     fn new(cc: &eframe::CreationContext, p: Prefs) -> Self {
@@ -455,6 +461,7 @@ impl App {
             _ => unreachable!(),
         };
         let (tx, rx) = mpsc::channel();
+        resize::attach(hwnd, &cc.egui_ctx);
         // Unsupported DWM preferences are ignored on older Windows versions.
         unsafe {
             use windows_sys::Win32::Graphics::Dwm::*;
@@ -547,6 +554,7 @@ impl App {
             share: Default::default(),
             shot: Default::default(),
             animate: None,
+            limits: None,
         };
         app.page = "tools".into();
         if app.p.look.start != "tools" && ["favorites", "library", "clipping", "capture"].contains(&app.p.look.start.as_str()) {
@@ -682,6 +690,10 @@ impl App {
         shot::configure(&self.p.shot, self.p.record.sounds);
     }
     fn persist(&mut self) {
+        // The size changes with every step of a drag. Save it once, at the end.
+        if resize::ACTIVE.load(SeqCst) && !self.a.quit.load(SeqCst) {
+            return;
+        }
         self.suite.persist_paths(&mut self.p.suite);
         if self.p != self.last {
             self.configure_indicators();
@@ -922,14 +934,19 @@ fn main() -> eframe::Result {
         p.toured = false;
     }
     p.folder = system::shell_path(&p.folder);
+    let (min, max) = resize::limits(p.compact);
     let mut viewport = ViewportBuilder::default()
         .with_title(title)
         .with_visible(!autostart_launch() || hello_launch(&p))
         .with_icon(logo())
         .with_decorations(false)
-        .with_resizable(!p.compact)
-        .with_min_inner_size([476., 300.])
-        .with_inner_size(if p.compact { [476., 300.] } else { p.size });
+        .with_resizable(true)
+        .with_maximize_button(!p.compact)
+        .with_min_inner_size(min)
+        .with_inner_size(resize::fit(p.compact, if p.compact { p.compact_size } else { p.size }));
+    if p.compact {
+        viewport = viewport.with_max_inner_size(max);
+    }
     if p.pinned {
         viewport = viewport.with_always_on_top()
     }

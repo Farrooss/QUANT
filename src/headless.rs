@@ -62,6 +62,7 @@ pub(super) fn mock() -> App {
         share: Default::default(),
         shot: Default::default(),
         animate: None,
+        limits: None,
     }
 }
 #[test]
@@ -176,6 +177,18 @@ fn preview() {
             } else {
                 vec2(980., 660.)
             }
+        };
+        // "820x480" renders that size in the mode it belongs to.
+        let size = match std::env::var("QUANT_PREVIEW_SIZE") {
+            Ok(s) => {
+                let (w, h) = s.split_once('x').unwrap();
+                let s = vec2(w.parse().unwrap(), h.parse().unwrap());
+                if resize::fit(small, s) != s {
+                    continue;
+                }
+                s
+            }
+            Err(_) => size,
         };
         if std::env::var_os("VECTRA_TEST_EN").is_some() {
             a.p.en = true;
@@ -738,7 +751,7 @@ fn search_cards_and_scrollbar_keep_their_space() {
                         y = Some(sh.pos.y);
                     }
                     Shape::Rect(sh)
-                        if sh.rect.right() > size.x - 6.
+                        if sh.rect.right() >= size.x - resize::EDGE as f32
                             && sh.rect.width() < 9.
                             && sh.rect.height() >= 22. =>
                     {
@@ -1435,6 +1448,201 @@ fn native_tray_resize() {
         }),
     )
     .unwrap();
+}
+
+/// Resizes a real window the way a dragged edge does. Every step must be drawn
+/// at its new size before Windows continues, so the page follows the pointer.
+#[test]
+#[ignore = "Briefly shows an isolated native test window"]
+fn native_live_resize() {
+    use windows_sys::Win32::Foundation::RECT;
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    type Seen = Arc<Mutex<Vec<(Vec2, f32)>>>;
+    type Report = Arc<Mutex<Option<(usize, [isize; 6], [Vec2; 2], (bool, bool, usize, usize, Vec2))>>>;
+    struct Probe {
+        app: App,
+        seen: Seen,
+        report: Report,
+        started: bool,
+    }
+    impl eframe::App for Probe {
+        fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+            let t = Instant::now();
+            self.app.draw(ctx);
+            self.seen.lock().unwrap().push((
+                ctx.input(|i| i.screen_rect().size() * i.pixels_per_point),
+                t.elapsed().as_secs_f32() * 1000.,
+            ));
+            if self.started {
+                return;
+            }
+            self.started = true;
+            let (h, seen, ctx) = (self.app.a.hwnd, self.seen.clone(), ctx.clone());
+            let scale = ctx.pixels_per_point();
+            let report = self.report.clone();
+            let sizes = if self.app.p.compact {
+                [vec2(476., 300.), vec2(560., 700.)]
+            } else {
+                [vec2(820., 480.), vec2(1300., 860.)]
+            };
+            std::thread::spawn(move || unsafe {
+                ShowWindow(h as _, SW_SHOWNOACTIVATE);
+                std::thread::sleep(Duration::from_millis(500));
+                let mut steps = vec![];
+                let (mut live, mut slow) = (0, 0f32);
+                for i in 0..120 {
+                    let x = (i as f32 / 119. * std::f32::consts::TAU).cos() * 0.5 + 0.5;
+                    let want = (sizes[0] + (sizes[1] - sizes[0]) * x) * scale;
+                    let t = Instant::now();
+                    SetWindowPos(
+                        h as _,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        want.x as i32,
+                        want.y as i32,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                    steps.push(t.elapsed().as_secs_f32() * 1000.);
+                    let (last, draw) = *seen.lock().unwrap().last().unwrap();
+                    live += usize::from((last - want).abs().max_elem() <= 3.);
+                    slow = slow.max(draw);
+                }
+                steps.sort_by(f32::total_cmp);
+                let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                GetWindowRect(h as _, &mut r);
+                let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                let hit = |x: i32, y: i32| {
+                    SendMessageW(h as _, WM_NCHITTEST, 0, ((y << 16) | (x & 0xffff)) as isize)
+                };
+                let edges = [
+                    hit(r.left + 2, cy),
+                    hit(r.right - 3, cy),
+                    hit(cx, r.top + 2),
+                    hit(cx, r.bottom - 3),
+                    hit(r.right - 3, r.bottom - 3),
+                    hit(cx, cy),
+                ];
+                // The limits that Windows applies while an edge is dragged.
+                let mut m: MINMAXINFO = std::mem::zeroed();
+                SendMessageW(h as _, WM_GETMINMAXINFO, 0, &mut m as *mut _ as isize);
+                let ends = [m.ptMinTrackSize, m.ptMaxTrackSize]
+                    .map(|p| vec2(p.x as f32, p.y as f32) / scale);
+                // Windows' own resize loop, driven by posted messages. They reach the
+                // window even when another one has the focus.
+                let mut mouse = std::mem::zeroed();
+                GetCursorPos(&mut mouse);
+                let key = |key: u16| {
+                    PostMessageW(h as _, WM_KEYDOWN, key as usize, 0);
+                    std::thread::sleep(Duration::from_millis(60));
+                };
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+                SetWindowPos(
+                    h as _,
+                    HWND_TOPMOST,
+                    40,
+                    40,
+                    (sizes[1].x * scale) as i32,
+                    (sizes[1].y * scale) as i32,
+                    SWP_NOACTIVATE,
+                );
+                let before = seen.lock().unwrap().len();
+                PostMessageW(h as _, WM_SYSCOMMAND, SC_SIZE as usize, 0);
+                std::thread::sleep(Duration::from_millis(80));
+                // The first keys pick the bottom right corner.
+                key(VK_RIGHT);
+                key(VK_DOWN);
+                let during = resize::ACTIVE.load(SeqCst);
+                let mut grip = std::mem::zeroed();
+                GetCursorPos(&mut grip);
+                let mut lag = 0;
+                for n in 1..=60 {
+                    SetCursorPos(grip.x - n * 12, grip.y - n * 12);
+                    PostMessageW(h as _, WM_MOUSEMOVE, 0, 0);
+                    std::thread::sleep(Duration::from_millis(16));
+                    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    GetWindowRect(h as _, &mut r);
+                    let now = seen.lock().unwrap().last().unwrap().0;
+                    let window = vec2((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+                    lag += usize::from((now - window).abs().max_elem() > 14.);
+                }
+                key(VK_RETURN);
+                SetCursorPos(mouse.x, mouse.y);
+                let after = resize::ACTIVE.load(SeqCst);
+                let drawn: Vec<_> = seen.lock().unwrap()[before..].iter().map(|s| s.0 / scale).collect();
+                let mut sizes = drawn.clone();
+                sizes.dedup();
+                println!(
+                    "modal loop {during} then {after}, {} sizes drawn, {lag} late, ended at {:?}, limits {ends:?}",
+                    sizes.len(),
+                    drawn.last(),
+                );
+                *report.lock().unwrap() = Some((live, edges, ends, (during, after, sizes.len(), lag, *drawn.last().unwrap())));
+                println!(
+                    "live {live}/120, step median {:.1} ms, p95 {:.1} ms, max {:.1} ms, slowest draw {slow:.1} ms",
+                    steps[60],
+                    steps[114],
+                    steps[119],
+                );
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                ctx.request_repaint();
+            });
+        }
+    }
+    for compact in [false, true] {
+        let report = Report::default();
+        let result = report.clone();
+        let opts = eframe::NativeOptions {
+            viewport: ViewportBuilder::default()
+                .with_visible(false)
+                .with_decorations(false)
+                .with_inner_size(if compact { [476., 300.] } else { [980., 660.] }),
+            event_loop_builder: Some(Box::new(|b| {
+                b.with_any_thread(true);
+            })),
+            multisampling: 0,
+            ..Default::default()
+        };
+        eframe::run_native(
+            "QUANT live resize check",
+            opts,
+            Box::new(move |cc| {
+                let mut app = mock();
+                app.a.ctx = cc.egui_ctx.clone();
+                app.icons = layout::theme(&app.a.ctx);
+                app.p.compact = compact;
+                let RawWindowHandle::Win32(h) = cc.window_handle().unwrap().as_raw() else {
+                    unreachable!()
+                };
+                app.a.hwnd = h.hwnd.get();
+                resize::attach(app.a.hwnd, &cc.egui_ctx);
+                Ok(Box::new(Probe {
+                    app,
+                    seen: Default::default(),
+                    report,
+                    started: false,
+                }))
+            }),
+        )
+        .unwrap();
+        let (live, edges, ends, (during, after, drawn, lag, last)) = result.lock().unwrap().take().unwrap();
+        assert_eq!(live, 120, "every step is drawn at its own size");
+        assert_eq!(
+            edges.map(|v| v as u32),
+            [HTLEFT, HTRIGHT, HTTOP, HTBOTTOM, HTBOTTOMRIGHT, HTCLIENT]
+        );
+        let (min, max) = resize::limits(compact);
+        assert!((ends[0] - min).abs().max_elem() < 2., "{ends:?}");
+        if compact {
+            assert!((ends[1] - max).abs().max_elem() < 2., "{ends:?}");
+        } else {
+            assert!(ends[1].x > 1000. || ends[1].x == 0., "{ends:?}");
+        }
+        assert!(during && !after);
+        // Dragged past the limit, the window stops at it.
+        assert!((last - min).abs().max_elem() < 2., "{last:?}");
+        assert!(drawn > 20 && lag == 0, "{drawn} sizes drawn, {lag} late");
+    }
 }
 
 #[test]
