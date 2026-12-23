@@ -195,6 +195,7 @@ pub(super) fn message(en: bool, code: &str) -> String {
             "Obraz není dostupný. Zkontroluj zdroj.",
             "Display unavailable. Check your capture source.",
         ),
+        "noWindow" => tr(en, "Není otevřené žádné okno k nahrání.", "There's no open window to record."),
         "windowGone" => tr(en, "Vyber okno znovu.", "Select the window again."),
         "warming" => tr(
             en,
@@ -584,7 +585,9 @@ impl App {
         }
         if self.record.tab == 0 {
             let cfg = &self.p.record;
-            let source = if cfg.window != 0 {
+            let source = if cfg.focused {
+                t("Aktivní okno", "Active window").to_string()
+            } else if cfg.window != 0 {
                 t("Okno", "Window").to_string()
             } else {
                 format!("Monitor {}", cfg.monitor + 1)
@@ -954,7 +957,7 @@ impl App {
             }
             1 => {
                 ui.add_enabled_ui(!v.recording, |ui| {
-                    let mut sources = vec![];
+                    let mut sources = vec![("active".into(), t("Aktivní okno", "Active window").into())];
                     if let Some(list) = &self.record.sources {
                         for (i, d) in list.monitors.iter().enumerate() {
                             sources.push((format!("m{i}"), format!("Monitor {} · {d}", i + 1)))
@@ -963,16 +966,22 @@ impl App {
                             sources.push((format!("w{h}"), name.clone()))
                         }
                     }
-                    let mut id = if c.window == 0 {
+                    let mut id = if c.focused {
+                        "active".into()
+                    } else if c.window == 0 {
                         format!("m{}", c.monitor)
                     } else {
                         format!("w{}", c.window)
                     };
-                    if sources.is_empty() {
+                    if sources.len() == 1 && !c.focused {
                         sources.push((id.clone(), format!("Monitor {}", c.monitor + 1)))
                     }
                     dropdown(ui, "source", t("Zdroj", "Source"), &mut id, &sources);
-                    if let Some(m) = id.strip_prefix('m') {
+                    c.focused = id == "active";
+                    if c.focused {
+                        c.window = 0;
+                        hint(ui, t("Nahraje okno, které je vpředu při startu.", "Records the window that is in front when you start."));
+                    } else if let Some(m) = id.strip_prefix('m') {
                         c.monitor = m.parse().unwrap_or_default();
                         c.window = 0
                     } else if let Some(h) = id.strip_prefix('w') {
@@ -1077,7 +1086,7 @@ impl App {
                         );
                         c.limit_minutes = limit.parse().unwrap_or_default();
                     }
-                    if c.window == 0 {
+                    if c.window == 0 && !c.focused {
                         switch(
                             ui,
                             &mut c.exclude_quant,

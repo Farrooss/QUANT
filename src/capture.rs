@@ -58,6 +58,8 @@ pub struct Options {
     pub format: String,
     pub monitor: u32,
     pub window: usize,
+    /// Capture the window that is in front at the start.
+    pub focused: bool,
     pub cursor: bool,
     pub seconds: usize,
     pub memory: usize,
@@ -110,6 +112,7 @@ impl Default for Options {
             format: "mp4".into(),
             monitor: 0,
             window: 0,
+            focused: false,
             cursor: true,
             seconds: 30,
             memory: 256,
@@ -312,6 +315,10 @@ impl Hub {
         let start = !s.running;
         if start {
             s.cfg.validate()?;
+            if s.cfg.focused {
+                s.cfg.window = front_window().ok_or("noWindow")?;
+                s.owner_pid = owner(s.cfg.window);
+            }
             if s.cfg.window != 0 && (owner(s.cfg.window) == 0 || owner(s.cfg.window) != s.owner_pid)
             {
                 return Err("windowGone".into());
@@ -1382,11 +1389,20 @@ fn restart_needed(old: &Options, cfg: &Options, recording: bool) -> bool {
     }
     live != *cfg
 }
-pub fn capture_setup(app: AppHandle, cfg: Options) -> Result<()> {
+/// A running capture of the active window keeps the one it started with.
+fn kept_window(s: &Inner, cfg: &Options) -> usize {
+    match cfg.focused {
+        true if s.running && s.cfg.focused => s.cfg.window,
+        true => 0,
+        false => cfg.window,
+    }
+}
+pub fn capture_setup(app: AppHandle, mut cfg: Options) -> Result<()> {
     cfg.validate()?;
     let hub = &app.hub;
     {
         let s = hub.0.lock().unwrap();
+        cfg.window = kept_window(&s, &cfg);
         let restart = s.running && restart_needed(&s.cfg, &cfg, s.recording);
         if restart && (s.recording || s.stopping || s.clip || s.saving > 0) {
             return Err("running".into());
@@ -1421,16 +1437,18 @@ pub fn capture_setup(app: AppHandle, cfg: Options) -> Result<()> {
             }
         }
     }
-    let owner_pid = owner(cfg.window);
     let old_keys = {
         let s = hub.0.lock().unwrap();
+        let owner_pid = owner(cfg.window);
         if cfg.window != 0
+            && !cfg.focused
             && (owner_pid == 0 || (s.cfg.window == cfg.window && owner_pid != s.owner_pid))
         {
             return Err("windowGone".into());
         }
         s.cfg.keys.clone()
     };
+    let owner_pid = owner(cfg.window);
     PAUSED.store(false, Ordering::Relaxed);
     if let Err(e) = register(&app, &cfg.keys) {
         let _ = register(&app, &old_keys);
@@ -1473,11 +1491,8 @@ pub struct Sources {
     pub windows: Vec<(usize, String)>,
     pub monitors: Vec<String>,
 }
-pub fn capture_sources() -> Sources {
-    let monitors = super::monitors()
-        .iter()
-        .map(|r| format!("{} × {}", r.right - r.left, r.bottom - r.top))
-        .collect();
+/// Windows of other apps, the front one first.
+fn open_windows() -> Vec<(usize, String)> {
     let mut windows: Vec<(usize, String)> = Vec::new();
     unsafe extern "system" fn collect(hwnd: *mut std::ffi::c_void, ptr: isize) -> i32 {
         unsafe {
@@ -1503,6 +1518,24 @@ pub fn capture_sources() -> Sources {
     unsafe {
         EnumWindows(Some(collect), &mut windows as *mut _ as isize);
     }
+    windows
+}
+/// The front window that can be seen. QUANT itself does not count, so its own
+/// record button works too.
+fn front_window() -> Option<usize> {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    open_windows().into_iter().map(|w| w.0).find(|&h| unsafe {
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(h as _, DWMWA_CLOAKED as _, &mut cloaked as *mut _ as _, 4);
+        cloaked == 0 && IsIconic(h as _) == 0
+    })
+}
+pub fn capture_sources() -> Sources {
+    let monitors = super::monitors()
+        .iter()
+        .map(|r| format!("{} × {}", r.right - r.left, r.bottom - r.top))
+        .collect();
+    let windows = open_windows();
     let audio = thread::spawn(super::sound::devices)
         .join()
         .unwrap_or_default();
@@ -1882,6 +1915,20 @@ mod tests {
             assert!(ExcludedWindow::apply(hwnd as isize, &cfg).unwrap().is_none());
             DestroyWindow(hwnd);
         }
+    }
+
+    #[test]
+    fn active_window_stays_while_running() {
+        let cfg = Options { focused: true, ..Default::default() };
+        let mut s = Inner { cfg: Options { window: 7, ..cfg.clone() }, ..Default::default() };
+        assert_eq!(kept_window(&s, &cfg), 0);
+        s.running = true;
+        assert_eq!(kept_window(&s, &cfg), 7);
+        assert!(!restart_needed(&s.cfg, &Options { window: 7, ..cfg.clone() }, true));
+        let picked = Options { window: 9, focused: false, ..cfg };
+        assert_eq!(kept_window(&s, &picked), 9);
+        s.cfg = picked;
+        assert_eq!(kept_window(&s, &Options { focused: true, ..Default::default() }), 0);
     }
 
     #[test]

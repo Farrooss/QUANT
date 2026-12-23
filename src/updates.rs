@@ -17,10 +17,10 @@ pub struct Panel {
 }
 /// What changed in this version, shown once after the update.
 const NEWS: [(&str, &str); 4] = [
-    ("Rychlost internetu už neskončí chybou 429 a ukazuje měření živě na budíku a v grafu.", "Internet speed no longer fails with error 429 and shows the test live on a gauge and a graph."),
-    ("Velikost okna si nastavíš tažením za okraj. Malé i velké okno si ji pamatuje.", "Drag any edge to resize the window. Compact and full size each remember theirs."),
-    ("QUANT je teď i pro Linux jako beta. Najdeš ho na GitHubu.", "QUANT is now on Linux too, as a beta. Get it on GitHub."),
-    ("Hry na celou obrazovku se nahrávají plynule. Dřív se uložila jen asi polovina snímků.", "Fullscreen games record smoothly. Before, only about half of the frames were saved."),
+    ("Nový nástroj Dokumenty: převody PDF, Wordu a obrázků a text ze skenů.", "New Documents tool: convert PDF, Word and images, and get text from scans."),
+    ("Záznam umí Aktivní okno. Nahraje to, které je vpředu při startu.", "Recording has an Active window source. It records the one in front when you start."),
+    ("Autoclicker má pro každý bod vlastní tlačítko myši.", "Auto clicker can use a different mouse button for each point."),
+    ("Rychlost internetu funguje i na starších Windows 10 a obrázky mohou mít až 400 MP.", "Internet speed works on older Windows 10 too, and images can have up to 400 MP."),
 ];
 fn version(s: &str) -> Option<[u32; 3]> {
     let v = s.strip_prefix('v').unwrap_or(s);
