@@ -22,6 +22,41 @@ pub struct Point {
     pub x: f32,
     pub y: f32,
     pub delay: u32,
+    /// Button for this step. `None` uses the plan button.
+    #[serde(default)]
+    pub button: Option<MouseButton>,
+}
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MouseButton {
+    #[default]
+    Left,
+    Right,
+    Middle,
+}
+impl MouseButton {
+    fn tap(self) -> u16 {
+        match self {
+            Self::Left => input::BTN_LEFT,
+            Self::Right => input::BTN_RIGHT,
+            Self::Middle => input::BTN_MIDDLE,
+        }
+    }
+    /// The next button when the user selects the step button again.
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Middle,
+            Self::Middle => Self::Left,
+        }
+    }
+    pub fn label(self, en: bool) -> &'static str {
+        match self {
+            Self::Left => "L",
+            Self::Right => if en { "R" } else { "P" },
+            Self::Middle => "M",
+        }
+    }
 }
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -53,6 +88,14 @@ impl Plan {
             && self.points.iter().all(|p| (30..=60000).contains(&p.delay))
             && self.cycles <= 10000
             && (1..=15).contains(&self.countdown)
+    }
+    /// Button for one step: the point button, else the plan button.
+    fn button_for(&self, point: Option<Point>) -> MouseButton {
+        point.and_then(|p| p.button).unwrap_or(match self.button.as_str() {
+            "right" => MouseButton::Right,
+            "middle" => MouseButton::Middle,
+            _ => MouseButton::Left,
+        })
     }
     fn step(&self, i: u64) -> (Option<Point>, u32) {
         let p = self
@@ -140,11 +183,6 @@ impl Session {
             .collect();
         let keys = input::watch(keys, move |_| flag.store(true, SeqCst))?;
         let mut device = input::Device::pointer()?;
-        let button = match plan.button.as_str() {
-            "right" => input::BTN_RIGHT,
-            "middle" => input::BTN_MIDDLE,
-            _ => input::BTN_LEFT,
-        };
         let progress = Arc::new(Mutex::new(Progress::default()));
         let (flag, out) = (stop.clone(), progress.clone());
         thread::spawn(move || {
@@ -154,7 +192,7 @@ impl Session {
                     thread::sleep(Duration::from_millis(8));
                 }
                 ctx.request_repaint();
-                device.tap(button)
+                device.tap(plan.button_for(point).tap())
             });
             out.lock().unwrap().ended = Some(result);
             ctx.request_repaint();
@@ -209,6 +247,7 @@ impl Panel {
                 x: uv.x.clamp(0., 1.),
                 y: uv.y.clamp(0., 1.),
                 delay: plan.interval,
+                button: None,
             });
         }
         if ui.button(tr(en, "Hotovo", "Done")).clicked() {
@@ -311,9 +350,22 @@ impl Panel {
             );
         }
         let mut remove = None;
+        let default_button = plan.button_for(None);
         ScrollArea::vertical().max_height(170.).show(ui, |ui| {
             for (i, p) in plan.points.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
+                    let current = p.button.unwrap_or(default_button);
+                    if ui
+                        .small_button(current.label(en))
+                        .on_hover_text(tr(
+                            en,
+                            "Tlačítko myši pro tento bod",
+                            "Mouse button for this step",
+                        ))
+                        .clicked()
+                    {
+                        p.button = Some(current.toggle());
+                    }
                     ui.label(format!(
                         "{}.  {:.1} %, {:.1} %",
                         i + 1,
@@ -415,9 +467,12 @@ mod tests {
                 x,
                 y: 0.5,
                 delay: 30,
+                button: (x > 0.5).then_some(MouseButton::Right),
             })
             .to_vec();
         assert!(plan.validate());
+        assert_eq!(plan.button_for(plan.points.first().copied()), MouseButton::Left);
+        assert_eq!(plan.button_for(plan.points.last().copied()), MouseButton::Right);
         let (stop, progress) = (AtomicBool::new(false), Mutex::new(Progress::default()));
         let mut seen = Vec::new();
         run(&plan, &stop, &progress, |p| {

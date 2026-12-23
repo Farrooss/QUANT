@@ -1,4 +1,4 @@
-use crate::engine::{Job, Result, check, err, run, tool};
+use crate::engine::{Job, Result, err, run, tool};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -165,6 +165,7 @@ pub fn process(job: &Job, dir: &Path, stem: &str, cancel: &AtomicBool) -> Result
 #[cfg(windows)]
 mod pages {
     use super::*;
+    use crate::engine::check;
     use windows::{
         Data::Pdf::{PdfDocument, PdfPageRenderOptions},
         Graphics::Imaging::BitmapDecoder,
