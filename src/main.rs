@@ -6,6 +6,7 @@ mod controls;
 mod cues;
 mod deck;
 mod display;
+mod firewall;
 mod layout;
 mod look;
 mod limiter;
@@ -880,6 +881,9 @@ fn check_bundle() -> bool {
 fn main() -> eframe::Result {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--limiter")) {
         std::process::exit(limiter::worker());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(firewall::ARGUMENT)) {
+        std::process::exit(firewall::allow());
     }
     if std::env::args_os().any(|a| a == "--check-package") {
         std::process::exit(if check_bundle() { 0 } else { 2 });

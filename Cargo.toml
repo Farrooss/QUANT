@@ -1,6 +1,6 @@
 [package]
 name = "quant"
-version = "1.20.0"
+version = "1.20.1"
 edition = "2024"
 description = "QUANT"
 license = "MIT"
@@ -33,7 +33,7 @@ rand="0.8"
 rustfft="6.4"
 sha2="0.10"
 
-windows = { version = "0.62", features = ["Media_Ocr","Graphics_Imaging","Storage_Streams","Globalization","Foundation","Foundation_Collections","Win32_UI_Shell","Win32_System_Com","Win32_System_Variant","Win32_System_Com_StructuredStorage","Win32_Media_MediaFoundation","Win32_Media_Audio","Win32_Media_Audio_Endpoints","Win32_Media_KernelStreaming"] }
+windows = { version = "0.62", features = ["Media_Ocr","Graphics_Imaging","Storage_Streams","Globalization","Foundation","Foundation_Collections","Win32_UI_Shell","Win32_System_Com","Win32_NetworkManagement_WindowsFirewall","Win32_System_Variant","Win32_System_Com_StructuredStorage","Win32_Media_MediaFoundation","Win32_Media_Audio","Win32_Media_Audio_Endpoints","Win32_Media_KernelStreaming"] }
 wasapi = "0.28"
 httparse = "1"
 if-addrs = "0.16"
