@@ -8,15 +8,23 @@ use std::path::Path;
 
 pub fn read(path: &Path) -> Result<DynamicImage> {
     use image::ImageDecoder;
-    let mut decoder = ImageReader::open(path)
+    let mut reader = ImageReader::open(path)
         .map_err(err)?
         .with_guessed_format()
-        .map_err(err)?
+        .map_err(err)?;
+    // The checks below replace the default limits.
+    reader.no_limits();
+    let mut decoder = reader
         .into_decoder()
         .map_err(|_| "Tento formát obrázku nelze otevřít.".to_string())?;
     let (w, h) = decoder.dimensions();
-    if w == 0 || h == 0 || w as u64 * h as u64 > 50_000_000 || w.max(h) > 32768 {
-        return Err("Vyber obrázek do 50 megapixelů s hranou nejvýše 32 768 px.".into());
+    let pixels = w as u64 * h as u64;
+    if pixels == 0 || pixels > 400_000_000 {
+        return Err("Vyber obrázek do 400 megapixelů.".into());
+    }
+    // Room for the picture and one copy. Running out later would close QUANT.
+    if Vec::<u8>::new().try_reserve_exact(pixels as usize * 8).is_err() {
+        return Err("Na tak velký obrázek není dost volné paměti.".into());
     }
     let orientation = decoder.orientation().map_err(err)?;
     let mut img = DynamicImage::from_decoder(decoder).map_err(err)?;
@@ -146,4 +154,12 @@ pub fn qr(text: &str) -> Result<DynamicImage> {
         Luma([if black { 0 } else { 255 }])
     });
     Ok(DynamicImage::ImageLuma8(img))
+}
+#[test]
+fn panoramas_over_the_old_limit_open() {
+    let path = std::env::temp_dir().join(format!("quant-panorama-{}.png", std::process::id()));
+    image::GrayImage::new(33_000, 1_600).save(&path).unwrap();
+    let small = read(&path).map(|img| resize(img, 16_384));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(small.unwrap().width(), 16_384);
 }

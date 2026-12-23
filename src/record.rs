@@ -218,6 +218,7 @@ pub(super) fn message(en: bool, code: &str) -> String {
         ),
         "saving" => tr(en, "Ukládám předchozí klip.", "Saving the previous clip."),
         "stopping" => tr(en, "Dokončuji záznam.", "Finishing capture."),
+        _ if en => return quant::engine::english(code),
         _ => return code.to_owned(),
     }
     .into()

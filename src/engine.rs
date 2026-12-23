@@ -810,6 +810,65 @@ fn ffmpeg(job: &Job, path: &Path) -> Result<Command> {
     Ok(cmd)
 }
 
+/// Errors start in Czech. The rest of the line, a file or a reason, stays.
+const ENGLISH: &[(&str, &str)] = &[
+    ("Vyber existující místní soubor.", "Choose a file that exists on this PC."),
+    ("Vlož odkaz na jedno video z TikToku.", "Paste a link to one TikTok video."),
+    ("Neplatný čas snímku.", "Invalid frame time."),
+    ("Neplatný formát.", "Invalid format."),
+    ("Neplatná volba.", "Invalid option."),
+    ("Neplatná hlasitost.", "Invalid volume."),
+    ("Neplatná maska.", "Invalid mask."),
+    ("Zrušeno", "Cancelled"),
+    ("Nelze spustit", "Can't start"),
+    ("Převod se nepovedl.", "The conversion failed."),
+    ("Video není dostupné. Zkus jiné veřejné video.", "This video is unavailable. Try another public video."),
+    ("Služba vyžaduje přihlášení. Zkus jiné veřejné video.", "The service wants a sign-in. Try another public video."),
+    ("Soubor neobsahuje požadovanou stopu.", "The file doesn't have the needed track."),
+    ("Příliš mnoho souborů se stejným názvem.", "Too many files with the same name."),
+    ("Čas je za koncem videa. Zvol dřívější snímek.", "The time is past the end. Choose an earlier frame."),
+    ("Zadej 16 až 16384 px.", "Enter 16 to 16384 px."),
+    ("Neznámý nástroj.", "Unknown tool."),
+    ("Výsledek je prázdný.", "The result is empty."),
+    ("Soubor se změnil nebo už není v knihovně. Obnov seznam.", "The file changed or left the library. Refresh the list."),
+    ("Náhled se nepodařilo vytvořit.", "The preview couldn't be made."),
+    ("Konec výřezu musí být aspoň půl sekundy za začátkem.", "The end must be at least half a second after the start."),
+    ("Soubor není dostupný.", "The file isn't available."),
+    ("Tento formát obrázku nelze otevřít.", "This image format can't be opened."),
+    ("Vyber obrázek do 400 megapixelů.", "Choose an image up to 400 megapixels."),
+    ("Na tak velký obrázek není dost volné paměti.", "There isn't enough free memory for an image this large."),
+    ("Chybí složka Windows.", "The Windows folder is missing."),
+    ("ONNX Runtime není dostupný.", "ONNX Runtime isn't available."),
+    ("Nedaří se rozpoznat popředí. Zkus výraznější objekt.", "Can't find the foreground. Try a clearer object."),
+    ("Text je pro QR kód příliš dlouhý.", "The text is too long for a QR code."),
+    ("Soubor se nepodařilo přesunout do koše.", "The file couldn't be moved to the Recycle Bin."),
+    ("Koš není k dispozici.", "The Recycle Bin isn't available."),
+];
+pub fn english(e: &str) -> String {
+    let found = ENGLISH.iter().find_map(|(cs, en)| Some((en, e.strip_prefix(cs)?)));
+    found.map_or(e.into(), |(en, rest)| format!("{en}{rest}"))
+}
+#[test]
+fn every_error_has_english_text() {
+    for source in [
+        include_str!("engine.rs"),
+        include_str!("pictures.rs"),
+        include_str!("extras.rs"),
+        include_str!("mega.rs"),
+        include_str!("system.rs"),
+        include_str!("workshop.rs"),
+    ] {
+        for line in source.lines().filter(|l| ["Err(", "ok_or", "map_err", "unwrap_or("].iter().any(|k| l.contains(k))) {
+            for text in line.split('"').skip(1).step_by(2) {
+                if text.chars().any(|c| "áčďéěíňóřšťúůýžČŘŠŽ".contains(c)) {
+                    assert_ne!(english(text), text, "{line}");
+                }
+            }
+        }
+    }
+    assert_eq!(english("Nelze spustit curl. x"), "Can't start curl. x");
+}
+
 pub(crate) fn check(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::SeqCst) {
         Err("Zrušeno".into())
@@ -1118,8 +1177,8 @@ pub fn process_many(job: Job, output: &Path, cancel: &AtomicBool) -> Result<Vec<
                     let edge = opt
                         .parse::<u32>()
                         .ok()
-                        .filter(|n| (16..=8192).contains(n))
-                        .ok_or("Zadej 16 až 8192 px.")?;
+                        .filter(|n| (16..=16384).contains(n))
+                        .ok_or("Zadej 16 až 16384 px.")?;
                     (pictures::resize(img, edge), "zmenseno", "png")
                 }
                 _ => return Err("Neplatný formát.".into()),

@@ -663,7 +663,7 @@ impl App {
                 "result" => {
                     self.busy = false;
                     self.paths = serde_json::from_value(v[0].clone()).unwrap_or_default();
-                    self.notice = v[1].as_str().unwrap_or("").into();
+                    self.notice = record::message(self.p.en, v[1].as_str().unwrap_or(""));
                     if self.notice.is_empty() && !self.paths.is_empty() {
                         self.success(layout::tr(self.p.en, "Hotovo", "Done"))
                     }

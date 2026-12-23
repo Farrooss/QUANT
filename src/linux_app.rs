@@ -567,7 +567,11 @@ fn human_error(en: bool, e: &str) -> String {
         .into(),
         "exists" => tr(en, "Cíl už existuje.", "The destination already exists.").into(),
         "missing" => tr(en, "Soubor neexistuje.", "The file does not exist.").into(),
-        _ => quant::document::explain(en, e).unwrap_or(e).into(),
+        _ => match quant::document::explain(en, e) {
+            Some(text) => text.into(),
+            None if en => engine::english(e),
+            None => e.into(),
+        },
     }
 }
 

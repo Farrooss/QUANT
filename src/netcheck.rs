@@ -72,14 +72,14 @@ fn curl(args: &[&str]) -> Result<Command> {
 
 /// The latency of every file server that answers, the closest first.
 fn closest() -> Vec<(f64, String)> {
-    let mut args = vec!["-Z", "-m", "3", "-r", "0-0", "-w"];
-    args.push("%{http_code} %{time_pretransfer} %{time_starttransfer} %{url_effective}\n");
-    for file in FILES {
-        args.extend(["-o", NULL, file]);
-    }
-    let out = curl(&args).and_then(|mut c| c.output().map_err(engine::err));
-    out.map(|o| servers(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    let show = "%{http_code} %{time_pretransfer} %{time_starttransfer} %{url_effective}\n";
+    // One curl for each file. The curl in older Windows 10 has no -Z.
+    let probes: Vec<_> = FILES
+        .iter()
+        .filter_map(|file| curl(&["-m", "4", "-r", "0-0", "-w", show, "-o", NULL, file]).ok()?.spawn().ok())
+        .collect();
+    let out: Vec<_> = probes.into_iter().filter_map(|p| p.wait_with_output().ok()).collect();
+    servers(&out.iter().map(|o| String::from_utf8_lossy(&o.stdout)).collect::<String>())
 }
 fn servers(out: &str) -> Vec<(f64, String)> {
     let mut found: Vec<(f64, String)> = out
@@ -138,34 +138,39 @@ fn average(marks: &[(f64, u64)]) -> Option<f64> {
     (time > 0. && bytes > 0).then(|| bytes as f64 * 8. / 1e6 / time)
 }
 
-/// Runs curl, counts what goes through its pipe and reports the speed live.
+/// Runs every curl at once, counts what goes through the pipes and reports the
+/// speed live. It works as long as one of them does.
 fn transfer(
-    mut command: Command,
+    commands: Vec<Command>,
     upload: bool,
     cancel: &AtomicBool,
     mut live: impl FnMut(f32),
 ) -> Result<f64> {
-    if upload {
-        command.stdin(Stdio::piped());
-    }
-    let mut child = command.spawn().map_err(|e| format!("curl: {e}"))?;
     let bytes = Arc::new(AtomicU64::new(0));
-    let count = bytes.clone();
-    let mut buffer = vec![0; 1 << 16];
-    if let Some(mut pipe) = child.stdin.take() {
-        thread::spawn(move || {
-            while pipe.write_all(&buffer).is_ok() {
-                if count.fetch_add(buffer.len() as u64, SeqCst) >= UP {
-                    break;
+    let mut children = Vec::new();
+    for mut command in commands {
+        if upload {
+            command.stdin(Stdio::piped());
+        }
+        let mut child = command.spawn().map_err(|e| format!("curl: {e}"))?;
+        let count = bytes.clone();
+        let mut buffer = vec![0; 1 << 16];
+        if let Some(mut pipe) = child.stdin.take() {
+            thread::spawn(move || {
+                while pipe.write_all(&buffer).is_ok() {
+                    if count.fetch_add(buffer.len() as u64, SeqCst) >= UP {
+                        break;
+                    }
                 }
-            }
-        });
-    } else if let Some(mut pipe) = child.stdout.take() {
-        thread::spawn(move || {
-            while let Ok(n @ 1..) = pipe.read(&mut buffer) {
-                count.fetch_add(n as u64, SeqCst);
-            }
-        });
+            });
+        } else if let Some(mut pipe) = child.stdout.take() {
+            thread::spawn(move || {
+                while let Ok(n @ 1..) = pipe.read(&mut buffer) {
+                    count.fetch_add(n as u64, SeqCst);
+                }
+            });
+        }
+        children.push(child);
     }
     let limit = if upload { UP } else { DOWN };
     let begun = Instant::now();
@@ -174,7 +179,7 @@ fn transfer(
     let mut ended = false;
     while !ended {
         thread::sleep(STEP);
-        ended = child.try_wait().map_err(engine::err)?.is_some();
+        ended = children.iter_mut().all(|c| !matches!(c.try_wait(), Ok(None)));
         let now = bytes.load(SeqCst);
         if now > 0 {
             let start = *start.get_or_insert_with(Instant::now);
@@ -188,18 +193,21 @@ fn transfer(
         }
         ended |= cancel.load(SeqCst) || (now == 0 && begun.elapsed() > LENGTH);
     }
-    let failed = child
-        .try_wait()
-        .map_err(engine::err)?
-        .is_some_and(|status| !status.success());
-    let _ = child.kill();
-    let _ = child.wait();
+    let failed = children
+        .iter_mut()
+        .all(|c| matches!(c.try_wait(), Ok(Some(status)) if !status.success()));
+    for child in &mut children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     if cancel.load(SeqCst) {
         return Err("cancelled".into());
     }
     if failed {
         let mut error = String::new();
-        let _ = child.stderr.unwrap().read_to_string(&mut error);
+        if let Some(mut pipe) = children.pop().and_then(|c| c.stderr) {
+            let _ = pipe.read_to_string(&mut error);
+        }
         return Err(error.lines().next().unwrap_or("curl").trim().to_owned());
     }
     average(&marks).ok_or_else(|| "timeout".into())
@@ -227,16 +235,16 @@ fn run(state: &Mutex<State>, cancel: &AtomicBool) {
         return;
     }
     let mut result = Err(String::new());
-    for urls in [mix(&files), vec![format!("{CLOUDFLARE}/__down?bytes=50000000")]] {
+    let first = mix(&files);
+    let mut others = files;
+    others.retain(|f| !first.contains(&f.1));
+    for urls in [first, mix(&others), vec![format!("{CLOUDFLARE}/__down?bytes=50000000")]] {
         if urls.is_empty() {
             continue;
         }
         state.lock().unwrap().samples[0].clear();
-        let mut args = vec!["-Z", "--fail", "-m", "15"];
-        for url in &urls {
-            args.extend(["-o", "-", url]);
-        }
-        result = curl(&args).and_then(|c| {
+        let commands = urls.iter().map(|url| curl(&["--fail", "-m", "15", url])).collect::<Result<_>>();
+        result = commands.and_then(|c| {
             transfer(c, false, cancel, |v| {
                 state.lock().unwrap().samples[0].push(v)
             })
@@ -252,7 +260,7 @@ fn run(state: &Mutex<State>, cancel: &AtomicBool) {
     let url = format!("{CLOUDFLARE}/__up");
     let args = ["--fail", "-m", "15", "-o", NULL, "-X", "POST", "-H", "Expect:", "-T", "-", &url];
     let result = curl(&args).and_then(|c| {
-        transfer(c, true, cancel, |v| {
+        transfer(vec![c], true, cancel, |v| {
             state.lock().unwrap().samples[1].push(v)
         })
     });

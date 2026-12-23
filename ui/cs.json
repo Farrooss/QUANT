@@ -398,7 +398,7 @@
     "opt": "1080",
     "number": [
       16,
-      8192,
+      16384,
       1
     ],
     "hint": "Zachová poměr stran a uloží PNG. Menší obrázky nezvětšuje.",

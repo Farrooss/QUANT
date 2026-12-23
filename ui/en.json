@@ -398,7 +398,7 @@
     "opt": "1080",
     "number": [
       16,
-      8192,
+      16384,
       1
     ],
     "hint": "Keeps the aspect ratio and saves a PNG. Smaller images are not enlarged.",
