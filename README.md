@@ -1,9 +1,10 @@
 <h1 align="center">QUANT</h1>
-<p align="center">Record game clips, translate chat and connect your phone.<br><b>99 tools in one Windows app.</b></p>
+<p align="center">Record game clips, translate chat and connect your phone.<br><b>99 tools in one Windows app.</b><br>Linux beta available.<b></b></p>
 
 <p align="center">
   <a href="https://github.com/noqter/QUANT/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/noqter/QUANT?style=flat-square&amp;label=Release&amp;labelColor=19191d&amp;color=60e5a0"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows_10_%2F_11-x64-79b8ff?style=flat-square&amp;labelColor=19191d">
+  <img alt="Linux x64 beta" src="https://img.shields.io/badge/Linux-x64_beta-79b8ff?style=flat-square&amp;labelColor=19191d">
   <a href="https://github.com/noqter/QUANT/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/noqter/QUANT/total?style=flat-square&amp;label=Downloads&amp;labelColor=19191d&amp;color=79b8ff"></a>
   <img alt="README visits since the counter was added" src="https://hits.sh/github.com/noqter/QUANT.svg?style=flat-square&amp;label=Visits&amp;color=60e5a0&amp;labelColor=19191d">
 </p>
@@ -84,6 +85,17 @@ Run **QUANT-Setup.exe**, then open **QUANT** from Start. Press <kbd>Ctrl</kbd> +
 Save any clips you want to keep, then select **Update now** when prompted. QUANT verifies the download and closes for installation. Reopen it from Start. You can also use **Settings → General → Check now**.
 
 </details>
+
+## Linux (beta)
+
+The Linux build is new and has mostly been tested on Arch, so expect rough edges and please report them. `quant-linux` has the same 99 tools with native back-ends for PipeWire/PulseAudio, Wayland and X11.
+
+```sh
+cargo build --release --bin quant-linux
+./target/release/quant-linux
+```
+
+See the [Linux guide](docs/linux.md) for the AppImage, the system packages each tool needs and the limits on GNOME and KDE.
 
 ## Source code
 

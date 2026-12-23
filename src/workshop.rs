@@ -17,22 +17,21 @@ fn ff(src: &Path, dir: &Path) -> Command {
     c
 }
 fn probe(src: &Path, dir: &Path, cancel: &AtomicBool) -> Result<(f64, bool)> {
-    let mut c = Command::new(tool("ffprobe.exe"));
-    let file = dir.join("probe.json");
-    c.args([
+    crate::engine::check(cancel)?;
+    let out = crate::engine::hidden(Command::new(tool("ffprobe.exe")))
+    .args([
         "-v",
         "error",
         "-show_entries",
         "format=duration:stream=codec_type",
         "-of",
         "json",
-        "-o",
     ])
-    .arg(&file)
-    .arg(src);
-    run(c, dir, cancel)?;
-    let data: serde_json::Value =
-        serde_json::from_slice(&fs::read(file).map_err(err)?).map_err(err)?;
+    .arg(src)
+    .current_dir(dir)
+    .output()
+    .map_err(err)?;
+    let data: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(err)?;
     let duration = data["format"]["duration"]
         .as_str()
         .and_then(|s| s.parse::<f64>().ok())
@@ -338,10 +337,22 @@ fn fingerprint(p: &Path, dir: &Path, cancel: &AtomicBool) -> Result<Option<Print
     }))
 }
 pub fn duplicates(root: &Path, near: bool, cancel: &AtomicBool) -> Result<Scan> {
-    use std::{
-        collections::{BTreeMap, HashMap},
-        os::windows::fs::MetadataExt,
-    };
+    use std::collections::{BTreeMap, HashMap};
+    // Reparse points and offline (cloud-only) files are not scanned on Windows;
+    // on Unix symbolic links are skipped instead.
+    fn special(entry: &fs::DirEntry, meta: &fs::Metadata) -> bool {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            let _ = entry;
+            meta.file_attributes() & (0x400 | 0x1000) != 0
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = meta;
+            entry.file_type().map(|t| t.is_symlink()).unwrap_or(true)
+        }
+    }
     if !root.is_dir() {
         return Err("Folder".into());
     }
@@ -364,7 +375,7 @@ pub fn duplicates(root: &Path, near: bool, cancel: &AtomicBool) -> Result<Scan> 
                 report.skipped += 1;
                 continue;
             };
-            if meta.file_attributes() & (0x400 | 0x1000) != 0 {
+            if special(&entry, &meta) {
                 report.skipped += 1;
                 continue;
             }

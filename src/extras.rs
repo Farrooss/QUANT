@@ -52,6 +52,9 @@ fn rate(v: &str) -> Result<&str> {
     )
 }
 
+/// Compensates the 5 ms delay of alimiter. FFmpeg 4.4, which Ubuntu 22.04
+/// ships, does not have the option.
+pub const LATENCY: &str = if cfg!(windows) { ":latency=true" } else { "" };
 // Only constant filter expressions and validated numbers reach FFmpeg.
 pub fn filters(job: &Job, cmd: &mut Command) -> Result<()> {
     let v = job.option.as_str();
@@ -70,12 +73,12 @@ pub fn filters(job: &Job, cmd: &mut Command) -> Result<()> {
             .into(),
             "tempo" => format!("atempo={}", rate(v)?),
             "bass" => format!(
-                "bass=g={}:f=100,alimiter=limit=0.96:level=false:latency=true",
+                "bass=g={}:f=100,alimiter=limit=0.96:level=false{LATENCY}",
                 number(v, &[3, 6, 9])?
             ),
             "fade" => format!("afade=t=in:st=0:d={}", number(v, &[1, 2, 5])?),
             "silence" => format!(
-                "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-{0}dB:stop_periods=-1:stop_duration=0.7:stop_threshold=-{0}dB:stop_silence=0.18:timestamp=write",
+                "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-{0}dB:stop_periods=-1:stop_duration=0.7:stop_threshold=-{0}dB:stop_silence=0.18",
                 number(v, &[30, 40, 50])?
             ),
             _ => return Err("Neplatná volba.".into()),

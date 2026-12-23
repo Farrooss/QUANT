@@ -24,6 +24,17 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+#[cfg(not(windows))]
+const OLD_FFMPEG: &str = "AVIF: FFmpeg 5.1+";
+/// The system FFmpeg may be older than its AVIF support.
+#[cfg(not(windows))]
+fn has_avif() -> bool {
+    crate::engine::hidden(Command::new(tool("ffmpeg.exe")))
+        .args(["-hide_banner", "-h", "muxer=avif"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("Muxer avif"))
+}
+
 pub fn convert(job: &Job, dir: &Path, stem: &str, cancel: &AtomicBool) -> Result<PathBuf> {
     let (ext, preset) = job.option.split_once(':').ok_or("Neplatná volba.")?;
     let q = match preset {
@@ -105,6 +116,10 @@ pub fn convert(job: &Job, dir: &Path, stem: &str, cancel: &AtomicBool) -> Result
                 c.args(["-vf","scale=256:256:force_original_aspect_ratio=decrease,format=rgba,pad=256:256:(ow-iw)/2:(oh-ih)/2:color=black@0","-c:v","png","-f","ico"]);
             }
             "avif" => {
+                #[cfg(not(windows))]
+                if !has_avif() {
+                    return Err(OLD_FFMPEG.into());
+                }
                 c.args([
                     "-c:v",
                     "libaom-av1",
@@ -313,6 +328,8 @@ mod tests {
                     option: format!("{ext}:{level}"),
                 };
                 match process(job, dir, &AtomicBool::new(false)) {
+                    #[cfg(not(windows))]
+                    Err(e) if e == OLD_FFMPEG && !has_avif() => n += 1,
                     Err(e) => failed.push(format!("{ext} {level} {e}")),
                     Ok(out) => {
                         assert_eq!(out.extension().unwrap(), ext);
