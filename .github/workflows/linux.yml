@@ -18,9 +18,12 @@ jobs:
             pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libx11-dev \
             libgl1-mesa-dev libegl1-mesa-dev ffmpeg desktop-file-utils \
             xvfb xdotool imagemagick libgl1-mesa-dri \
-            libxkbcommon-x11-0 libxcursor1 libxi6
+            libxkbcommon-x11-0 libxcursor1 libxi6 \
+            poppler-utils tesseract-ocr ghostscript libreoffice-writer-nogui
       - name: Test the shared engine
         # tests::pictures needs ONNX Runtime and the U-2-Net model.
+        env:
+          QUANT_DOCS: 1
         run: cargo test --locked --lib -- --skip tests::pictures
       - name: Test the Linux app
         if: ${{ !cancelled() }}

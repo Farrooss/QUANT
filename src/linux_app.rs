@@ -567,7 +567,7 @@ fn human_error(en: bool, e: &str) -> String {
         .into(),
         "exists" => tr(en, "Cíl už existuje.", "The destination already exists.").into(),
         "missing" => tr(en, "Soubor neexistuje.", "The file does not exist.").into(),
-        _ => e.into(),
+        _ => quant::document::explain(en, e).unwrap_or(e).into(),
     }
 }
 
@@ -1019,7 +1019,7 @@ impl LinuxApp {
                         &cancel,
                     )
                 } else {
-                    engine::process(
+                    engine::process_many(
                         Job {
                             kind: kind.clone(),
                             option: option.clone(),
@@ -1028,7 +1028,6 @@ impl LinuxApp {
                         &output,
                         &cancel,
                     )
-                    .map(|p| vec![p])
                 };
                 match result {
                     Ok(mut found) => paths.append(&mut found),
@@ -1811,7 +1810,7 @@ impl LinuxApp {
 
     fn file_tool(&mut self, ui: &mut Ui, t: &Tool) {
         let en = self.p.en;
-        let multi = t.id == "mega";
+        let multi = matches!(t.id.as_str(), "mega" | "paper");
         let mut dropped: Vec<PathBuf> = ui.ctx().input(|i| {
             i.raw
                 .dropped_files
@@ -1906,7 +1905,24 @@ impl LinuxApp {
             .get(&t.id)
             .cloned()
             .unwrap_or_else(|| t.opt.clone().unwrap_or_default());
-        if multi {
+        if t.id == "paper" {
+            let ext = self.form.files.first().and_then(|p| p.extension());
+            let ext = ext.unwrap_or_default().to_string_lossy().to_lowercase();
+            let options = quant::document::options(&ext, en);
+            if !options.iter().any(|(key, _)| *key == option) {
+                option = options[0].0.clone();
+            }
+            let name = options.iter().find(|(key, _)| *key == option).map(|(_, name)| name.as_str());
+            ui.label(RichText::new(tr(en, "Akce", "Action")).size(14.).strong());
+            ComboBox::from_id_salt("paper")
+                .width(220.)
+                .selected_text(name.unwrap_or_default())
+                .show_ui(ui, |ui| {
+                    for (key, name) in &options {
+                        ui.selectable_value(&mut option, key.clone(), name);
+                    }
+                });
+        } else if multi {
             let ext = self
                 .form
                 .files
@@ -1980,7 +1996,7 @@ impl LinuxApp {
                 .iter()
                 .map(|p| p.display().to_string())
                 .collect();
-            let option = if multi {
+            let option = if t.id == "mega" {
                 format!("{}:{}", option, self.form.quality)
             } else {
                 option.clone()
@@ -1992,7 +2008,7 @@ impl LinuxApp {
 
     fn pick_files(&mut self, t: &Tool, _ctx: &Context) {
         let dialog = rfd::FileDialog::new();
-        let files = if t.id == "mega" {
+        let files = if matches!(t.id.as_str(), "mega" | "paper") {
             dialog.pick_files().unwrap_or_default()
         } else {
             dialog.pick_file().into_iter().collect()
@@ -3492,7 +3508,7 @@ fn run_cli(args: &[String]) -> i32 {
                     &cancel,
                 )
             } else {
-                engine::process(
+                engine::process_many(
                     Job {
                         kind: id.clone(),
                         option: option.clone(),
@@ -3501,7 +3517,6 @@ fn run_cli(args: &[String]) -> i32 {
                     &folder,
                     &cancel,
                 )
-                .map(|p| vec![p])
             }
         }
         "duplicate" => {
@@ -3599,7 +3614,7 @@ mod tests {
         let en = catalog(true);
         let cs = catalog(false);
         assert_eq!(en.len(), cs.len());
-        assert_eq!(cs.len(), 100);
+        assert_eq!(cs.len(), 101);
         let icons: HashMap<String, String> =
             serde_json::from_str(include_str!("../ui/icons.json")).unwrap();
         for t in &en {
@@ -3838,7 +3853,7 @@ mod tests {
         let en = catalog(true);
         let missing: Vec<_> = en.iter().filter(|t| !supported(t)).map(|t| &t.id).collect();
         assert!(missing.is_empty(), "{missing:?}");
-        assert_eq!(en.len(), 100);
+        assert_eq!(en.len(), 101);
     }
 
     #[test]

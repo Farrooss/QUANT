@@ -73,7 +73,7 @@ fn screens() {
     for en in [false, true] {
         a.p.en = en;
         a.items = catalog(en);
-        assert_eq!(a.items.len(), 100);
+        assert_eq!(a.items.len(), 101);
         for id in ["island", "portal", "deck", "pulse", "pocket"] {
             assert!(!a.items.iter().any(|t| t["id"] == id));
         }
@@ -277,6 +277,7 @@ fn preview() {
             ("limiter", 0),
             ("netcheck", 0),
             ("netrun", 0),
+            ("paper", 0),
             ("downloads", 0),
             ("hello", 0),
             ("updated", 0),
@@ -349,7 +350,7 @@ fn preview() {
                     | "narration"
                     | "instagramvideo"
                     | "instagramaudio"
-                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun"
+                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun" | "paper"
                     | "wifimic"
                     | "wificam"
                     | "touchpad"
@@ -430,6 +431,7 @@ fn preview() {
                 "limiter" | "downloads" => 91,
                 "screenshot" => 98,
                 "netcheck" | "netrun" => 99,
+                "paper" => 100,
                 "wifimic" => 73,
                 "wificam" => 74,
                 "touchpad" => 75,
@@ -520,6 +522,7 @@ fn preview() {
                     a.files.sample_video(&ctx, &a.lib);
                 }
             }
+            if name == "paper" { a.tool.files = vec!["Scan 2026.pdf".into()]; }
             for _ in 0..3 {
                 let f = ctx.run(
                     RawInput {

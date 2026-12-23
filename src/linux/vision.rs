@@ -549,6 +549,8 @@ fn recognize_with(binary: &Path, img: &image::RgbImage, lang: &str) -> Result<St
         .arg(temp.path())
         .arg("stdout")
         .args(["-l", lang, "--psm", "6"])
+        // More threads fight over a busy processor: 13 s instead of 1 s.
+        .env("OMP_THREAD_LIMIT", "1")
         .output()
         .map_err(err)?;
     if !output.status.success() {
@@ -561,10 +563,25 @@ fn recognize_with(binary: &Path, img: &image::RgbImage, lang: &str) -> Result<St
         .to_owned())
 }
 
+/// Tesseract reads large dark letters on a light page best, screens are often
+/// the opposite.
+fn readable(img: &image::RgbImage) -> image::RgbImage {
+    let mut gray = image::imageops::grayscale(img);
+    let light: u64 = gray.pixels().map(|p| p[0] as u64).sum();
+    if light < 110 * gray.pixels().len() as u64 {
+        image::imageops::invert(&mut gray);
+    }
+    let (w, h) = gray.dimensions();
+    if w.max(h) < 2000 {
+        gray = image::imageops::resize(&gray, w * 2, h * 2, image::imageops::FilterType::CatmullRom);
+    }
+    image::DynamicImage::ImageLuma8(gray).to_rgb8()
+}
+
 fn recognize(img: &image::RgbImage, source: &str, en: bool) -> Result<String> {
     let binary = engine::tool("tesseract.exe");
     let lang = tesseract_language(&binary, source, en);
-    recognize_with(&binary, img, &lang).map_err(|e| {
+    recognize_with(&binary, &readable(img), &lang).map_err(|e| {
         format!(
             "{}{}",
             tr(en, "OCR selhalo: ", "OCR failed: "),

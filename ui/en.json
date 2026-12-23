@@ -1436,5 +1436,18 @@
     "tags": "network internet speed test speedtest checker download upload ping bandwidth síť rychlost internetu měření wifi",
     "group": "utils",
     "category": "other"
+  },
+  {
+    "id": "paper",
+    "title": "Documents & PDF",
+    "sub": "Word and Excel to PDF, text from scans",
+    "type": "file",
+    "tags": "word excel docx xlsx pdf convert compress image pages png jpg ocr scan text document",
+    "group": "utils",
+    "category": "other",
+    "opt": "to-pdf",
+    "action": "Start",
+    "hint": "Word and Excel need LibreOffice, a smaller PDF needs Ghostscript. Both are free.",
+    "formats": "PDF, Word, Excel, PowerPoint, images"
   }
 ]

@@ -1436,5 +1436,18 @@
     "tags": "network internet speed test speedtest checker download upload ping bandwidth síť rychlost internetu měření wifi",
     "group": "utils",
     "category": "other"
+  },
+  {
+    "id": "paper",
+    "title": "Dokumenty",
+    "sub": "Word a Excel do PDF, text ze skenů",
+    "type": "file",
+    "tags": "word excel docx xlsx pdf převod komprese obrázek stránky png jpg ocr sken text dokument",
+    "group": "utils",
+    "category": "other",
+    "opt": "to-pdf",
+    "action": "Spustit",
+    "hint": "Word a Excel potřebují LibreOffice, zmenšení PDF potřebuje Ghostscript. Obojí je zdarma.",
+    "formats": "PDF, Word, Excel, PowerPoint, obrázky"
   }
 ]

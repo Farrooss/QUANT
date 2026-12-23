@@ -1015,6 +1015,12 @@ fn cap_video(file: PathBuf, max: &str, dir: &Path, cancel: &AtomicBool) -> Resul
 }
 
 pub fn process(job: Job, output: &Path, cancel: &AtomicBool) -> Result<PathBuf> {
+    let mut files = process_many(job, output, cancel)?;
+    Ok(files.remove(0))
+}
+
+/// Like `process`, for tools which can make more files from one.
+pub fn process_many(job: Job, output: &Path, cancel: &AtomicBool) -> Result<Vec<PathBuf>> {
     check(cancel)?;
     fs::create_dir_all(output).map_err(err)?;
     let tmp = tempfile::Builder::new()
@@ -1038,6 +1044,7 @@ pub fn process(job: Job, output: &Path, cancel: &AtomicBool) -> Result<PathBuf> 
     let path = match kind {
         "fit" | "reframe" => crate::workshop::video(&job, dir, &stem, cancel)?,
         "mega" => crate::mega::convert(&job, dir, &stem, cancel)?,
+        "paper" => crate::document::process(&job, dir, &stem, cancel)?,
         k if ONLINE.contains(&k) => download::fetch(&job, dir, cancel)?,
         k if extras::VIDEO.contains(&k) || extras::AUDIO.contains(&k) => {
             let ext = if extras::AUDIO.contains(&k) {
@@ -1130,12 +1137,24 @@ pub fn process(job: Job, output: &Path, cancel: &AtomicBool) -> Result<PathBuf> 
         _ => return Err("Neznámý nástroj.".into()),
     };
     check(cancel)?;
-    if fs::metadata(&path).map_err(err)?.len() == 0 {
+    let mut files = vec![path.clone()];
+    if path.is_dir() {
+        files = fs::read_dir(&path).map_err(err)?.flatten().map(|e| e.path()).collect();
+        files.sort();
+    }
+    let mut done = Vec::new();
+    for file in files {
+        if fs::metadata(&file).map_err(err)?.len() == 0 {
+            continue;
+        }
+        let output = output.join(subfolder(&file.file_name().unwrap().to_string_lossy()));
+        fs::create_dir_all(&output).map_err(err)?;
+        done.push(publish(&file, &output)?);
+    }
+    if done.is_empty() {
         return Err("Výsledek je prázdný.".into());
     }
-    let output = output.join(subfolder(&path.file_name().unwrap().to_string_lossy()));
-    fs::create_dir_all(&output).map_err(err)?;
-    publish(&path, &output)
+    Ok(done)
 }
 
 #[derive(Serialize, Clone)]
@@ -1148,7 +1167,7 @@ pub struct Entry {
 }
 
 /// The output folder keeps one subfolder per kind of result.
-pub const SUBFOLDERS: [&str; 7] = ["Clips", "Recordings", "Voice", "Videos", "Audio", "Images", "Phone"];
+pub const SUBFOLDERS: [&str; 8] = ["Clips", "Recordings", "Voice", "Videos", "Audio", "Images", "Documents", "Phone"];
 pub fn subfolder(name: &str) -> &'static str {
     match library_kind(name) {
         Some("clip") => "Clips",
@@ -1158,6 +1177,7 @@ pub fn subfolder(name: &str) -> &'static str {
         Some("audio") => "Audio",
         Some("image") if !name.ends_with(".gif") => "Images",
         Some(_) => "Videos",
+        None if name.ends_with(".pdf") || name.ends_with(".txt") => "Documents",
         None => "Images",
     }
 }

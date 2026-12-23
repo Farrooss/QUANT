@@ -18,7 +18,7 @@ pub struct Form {
     copied: Option<Instant>,
     frame: FramePreview,
     input: String,
-    files: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
     output: String,
     mode: String,
     n: f64,
@@ -1507,7 +1507,7 @@ impl App {
             studio(ui, id, f, en);
             return;
         }
-        let multi = id == "mega";
+        let multi = matches!(id, "mega" | "paper");
         let file = ty == "file" || ty == "finder";
         if file {
             let mut files = ui.input(|i| {
@@ -1798,7 +1798,14 @@ impl App {
         }
         let original_option = option.clone();
         let original_quality = f.quality.clone();
-        if multi {
+        if id == "paper" {
+            let ext = f.files.first().and_then(|p| p.extension()).unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+            let options = quant::document::options(&ext, en);
+            if !options.iter().any(|(key, _)| key == option) {
+                *option = options[0].0.clone();
+            }
+            choose(ui, "paper", tr(en, "Akce", "Action"), option, &options);
+        } else if multi {
             let ext = f
                 .files
                 .first()
@@ -1917,7 +1924,7 @@ impl App {
                 vec![f.input.clone()]
             };
             let kind = id.to_owned();
-            let option = if multi {
+            let option = if id == "mega" {
                 format!("{}:{}", option, f.quality)
             } else {
                 option.clone()
@@ -1938,7 +1945,7 @@ impl App {
                     if cancel.load(SeqCst) {
                         break;
                     }
-                    match engine::process(
+                    match engine::process_many(
                         engine::Job {
                             kind: kind.clone(),
                             option: option.clone(),
@@ -1947,13 +1954,13 @@ impl App {
                         &output,
                         cancel,
                     ) {
-                        Ok(p) => paths.push(p),
+                        Ok(p) => paths.extend(p),
                         Err(e) if e == "fit-limit" => error = tr(
                             en,
                             "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.",
                             "This video needs a higher size limit. Increase the MB value.",
                         ).into(),
-                        Err(e) => error = e,
+                        Err(e) => error = quant::document::explain(en, &e).map_or(e, Into::into),
                     }
                 }
                 (paths, error)
