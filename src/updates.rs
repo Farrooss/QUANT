@@ -17,10 +17,10 @@ pub struct Panel {
 }
 /// What changed in this version, shown once after the update.
 const NEWS: [(&str, &str); 4] = [
+    ("Hry na celou obrazovku se nahrávají plynule. Dřív se uložila jen asi polovina snímků.", "Fullscreen games record smoothly. Before, only about half of the frames were saved."),
     ("Telefon jen načítal? QUANT pozná, že ho blokuje Firewall Windows, a povolíš ho jedním tlačítkem.", "Phone page loading forever? QUANT notices when Windows Firewall blocks it and lets you allow it with one button."),
     ("Nahrávání na pomalý disk už nezaplní paměť.", "Recording to a slow disk no longer fills up the memory."),
     ("Světlý režim Windows už nerozhodí barvy v QUANTu.", "The Windows light mode no longer breaks the colours in QUANT."),
-    ("Velká písmena zvládnou apostrofy a JSON si nechá pořadí i dlouhá čísla.", "Letter case handles apostrophes, and JSON keeps its order and long numbers."),
 ];
 fn version(s: &str) -> Option<[u32; 3]> {
     let v = s.strip_prefix('v').unwrap_or(s);
