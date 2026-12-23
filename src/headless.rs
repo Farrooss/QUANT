@@ -276,6 +276,7 @@ fn preview() {
             ("restore", 0),
             ("limiter", 0),
             ("netcheck", 0),
+            ("netrun", 0),
             ("downloads", 0),
             ("hello", 0),
             ("updated", 0),
@@ -348,7 +349,7 @@ fn preview() {
                     | "narration"
                     | "instagramvideo"
                     | "instagramaudio"
-                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck"
+                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun"
                     | "wifimic"
                     | "wificam"
                     | "touchpad"
@@ -428,7 +429,7 @@ fn preview() {
                 "restore" => 90,
                 "limiter" | "downloads" => 91,
                 "screenshot" => 98,
-                "netcheck" => 99,
+                "netcheck" | "netrun" => 99,
                 "wifimic" => 73,
                 "wificam" => 74,
                 "touchpad" => 75,
@@ -445,7 +446,7 @@ fn preview() {
             };
             a.limiter.demo(name == "downloads");
             if name == "limiter" { a.limiter.preview_traffic(); }
-            if name == "netcheck" { a.netcheck.demo(); }
+            if name.starts_with("net") { a.netcheck.demo(name == "netrun"); }
             a.mixer.stop_listening();
             a.hello = name == "hello";
             a.updates.updated = name == "updated";

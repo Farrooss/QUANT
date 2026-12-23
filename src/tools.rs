@@ -1491,7 +1491,7 @@ impl App {
         if ty == "limiter" {
             return self.limiter.ui(ui, en, &mut self.p.limit);
         }
-        if ty == "netcheck" { return self.netcheck.ui(ui, en, primary); }
+        if ty == "netcheck" { return self.netcheck.ui(ui, en, layout::green(), primary); }
         if ty == "restore" { return self.restore_ui(ui); }
         if ty == "duplicate" { return self.duplicate_ui(ui); }
         if ty == "quick" {

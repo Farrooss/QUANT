@@ -1654,7 +1654,7 @@ impl LinuxApp {
             "display" => self.colour.ui(ui, en, &mut self.p.colour),
             "uninstall" => self.apps.ui(ui, en),
             "limiter" => self.limiter.ui(ui, en, &mut self.p.limiter),
-            "netcheck" => self.netcheck.ui(ui, en, |ui, label| {
+            "netcheck" => self.netcheck.ui(ui, en, ACCENT, |ui, label| {
                 let text = RichText::new(label).color(BG).family(bold_family());
                 ui.add(Button::new(text).fill(ACCENT)).clicked()
             }),
