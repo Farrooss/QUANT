@@ -727,7 +727,7 @@ impl Panel {
                 "Copy rules to a new profile",
             ));
             ui.add(
-                TextEdit::singleline(&mut self.profile_name)
+                TextEdit::singleline(&mut self.profile_name).margin(eframe::egui::Margin::symmetric(9, 7))
                     .hint_text(t("Např. Škola", "e.g. School"))
                     .desired_width(f32::INFINITY),
             );
@@ -797,8 +797,8 @@ impl Panel {
                 } else {
                     rules[i].folder.clone()
                 };
-                if ui
-                    .add(Button::new(title).min_size(vec2(ui.available_width() - 74., 28.)))
+                if ui.horizontal(|ui| ui
+                    .add(Button::new(title).min_size(vec2(ui.available_width() - 74., 28.)))).inner
                     .clicked()
                 {
                     self.confirm = false;
@@ -875,10 +875,10 @@ impl Panel {
         ui.label(RichText::new(format!("{}  ·  {}", b.when, b.moves.len())).strong());
         ui.add(Label::new(b.root.display().to_string()).truncate())
             .on_hover_text(b.root.display().to_string());
-        if ui
+        if ui.horizontal(|ui| ui
             .add(Button::new(
-                RichText::new(t("Vrátit poslední úklid", "Undo last sort")).strong(),
-            ))
+                RichText::new(t("Vrátit poslední úklid", "Undo last sort")).color(super::BG).family(super::bold_family()),
+            ).fill(super::ACCENT))).inner
             .clicked()
         {
             self.work(|| History::run(&history_path(), None).map(|r| Finished::Moved(r, true)));
@@ -926,10 +926,10 @@ impl Panel {
                 if ui.button(t("Zpět", "Back")).clicked() {
                     self.confirm = false;
                 }
-                if ui
+                if ui.horizontal(|ui| ui
                     .add(Button::new(
-                        RichText::new(t("Potvrdit přesun", "Confirm move")).strong(),
-                    ))
+                        RichText::new(t("Potvrdit přesun", "Confirm move")).color(super::BG).family(super::bold_family()),
+                    ).fill(super::ACCENT))).inner
                     .clicked()
                 {
                     self.work(move || {
@@ -982,10 +982,10 @@ impl Panel {
                 .size(12.)
                 .color(MUTED),
             );
-            if ui
+            if ui.horizontal(|ui| ui
                 .add(Button::new(
-                    RichText::new(t("Zobrazit náhled", "Preview changes")).strong(),
-                ))
+                    RichText::new(t("Zobrazit náhled", "Preview changes")).color(super::BG).family(super::bold_family()),
+                ).fill(super::ACCENT))).inner
                 .clicked()
             {
                 let root = self.root.clone();
@@ -1059,7 +1059,7 @@ fn review_items(ui: &mut Ui, p: &mut Panel, rules: &[Rule], en: bool) {
     let t = |a: &'static str, b: &'static str| tr(en, a, b);
     ui.horizontal(|ui| {
         ui.add(
-            TextEdit::singleline(&mut p.filter)
+            TextEdit::singleline(&mut p.filter).margin(eframe::egui::Margin::symmetric(9, 7))
                 .hint_text(t("Hledat soubor…", "Find a file…"))
                 .desired_width((ui.available_width() - 130.).max(100.)),
         );
@@ -1088,7 +1088,7 @@ fn review_items(ui: &mut Ui, p: &mut Panel, rules: &[Rule], en: bool) {
         |ui| {
             ui.horizontal(|ui| {
                 ui.add(
-                    TextEdit::singleline(&mut p.bulk)
+                    TextEdit::singleline(&mut p.bulk).margin(eframe::egui::Margin::symmetric(9, 7))
                         .hint_text(t("Fotky/Rodina", "Photos/Family"))
                         .desired_width((ui.available_width() - 96.).max(100.)),
                 );
@@ -1228,11 +1228,11 @@ fn edit_rule(
                 || !rule.words.trim().is_empty()
                 || rule.days > 0
                 || rule.min_mb > 0);
-        if ui
+        if ui.horizontal(|ui| ui
             .add_enabled(
                 ok,
-                Button::new(RichText::new(t("Uložit pravidlo", "Save rule")).strong()),
-            )
+                Button::new(RichText::new(t("Uložit pravidlo", "Save rule")).color(super::BG).family(super::bold_family())).fill(super::ACCENT),
+            )).inner
             .clicked()
         {
             rule.folder = rule.folder.trim().replace('\\', "/");
@@ -1254,7 +1254,7 @@ fn edit_rule(
     let field = |ui: &mut Ui, label: &str, value: &mut String, hint: &str| {
         ui.label(RichText::new(label).strong());
         ui.add(
-            TextEdit::singleline(value)
+            TextEdit::singleline(value).margin(eframe::egui::Margin::symmetric(9, 7))
                 .hint_text(hint)
                 .desired_width(f32::INFINITY),
         );

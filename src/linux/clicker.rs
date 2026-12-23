@@ -253,7 +253,10 @@ impl Panel {
                     "Esc or F6 stops clicking.",
                 ));
                 if ui
-                    .add(Button::new(t("Zastavit", "Stop")).min_size(vec2(160., 38.)))
+                    .horizontal(|ui| {
+                        ui.add(Button::new(t("Zastavit", "Stop")).min_size(vec2(160., 38.)))
+                    })
+                    .inner
                     .clicked()
                 {
                     self.session = None;
@@ -318,7 +321,7 @@ impl Panel {
                         p.y * 100.
                     ));
                     ui.add(DragValue::new(&mut p.delay).range(30..=60000).suffix(" ms"));
-                    if ui.small_button("✕").clicked() {
+                    if ui.small_button("×").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -350,10 +353,18 @@ impl Panel {
         });
         ui.add_space(8.);
         if ui
-            .add(
-                Button::new(RichText::new(t("Spustit", "Start")).strong())
+            .horizontal(|ui| {
+                ui.add(
+                    Button::new(
+                        RichText::new(t("Spustit", "Start"))
+                            .color(super::BG)
+                            .family(super::bold_family()),
+                    )
+                    .fill(super::ACCENT)
                     .min_size(vec2(160., 38.)),
-            )
+                )
+            })
+            .inner
             .clicked()
         {
             self.message.clear();

@@ -657,11 +657,11 @@ impl Panel {
             } else {
                 t("Nahrát", "Record").to_owned()
             };
-            if ui
+            if ui.horizontal(|ui| ui
                 .add_enabled(
                     self.worker.is_some() && self.measuring.is_none(),
-                    Button::new(RichText::new(label).strong()).min_size(vec2(half, 36.)),
-                )
+                    Button::new(RichText::new(label).color(super::BG).family(super::bold_family())).fill(super::ACCENT).min_size(vec2(half, 36.)),
+                )).inner
                 .clicked()
                 && let Some(w) = &self.worker
             {

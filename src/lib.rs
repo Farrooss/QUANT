@@ -408,6 +408,15 @@ mod tests {
         assert!((1.5..=3.2).contains(&secs), "{secs}");
         assert!(crate::engine::trim(&video, 4.0, 2.0).is_err());
     }
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "Opens the desktop's file manager; set QUANT_SHOW to a file"]
+    fn show_in_file_manager() {
+        let file = std::env::var_os("QUANT_SHOW").unwrap();
+        crate::system::explore(Path::new(&file), true).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+
     #[test]
     fn autostart_entry_and_trash() {
         use crate::system::*;

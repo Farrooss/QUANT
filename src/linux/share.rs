@@ -226,12 +226,12 @@ impl Panel {
             ),
         );
         ui.add_space(8.);
-        if ui
+        if ui.horizontal(|ui| ui
             .add_enabled(
                 self.file.is_some(),
-                Button::new(RichText::new(t("Vytvořit odkaz", "Create link")).strong())
+                Button::new(RichText::new(t("Vytvořit odkaz", "Create link")).color(super::BG).family(super::bold_family())).fill(super::ACCENT)
                     .min_size(vec2(width, 38.)),
-            )
+            )).inner
             .clicked()
             && let Some((path, size)) = &self.file
         {
@@ -337,7 +337,7 @@ impl Panel {
                     .margin(Margin::symmetric(8, 6))
                     .desired_width(f32::INFINITY),
             );
-            if ui
+            if ui.horizontal(|ui| ui
                 .add(
                     Button::new(
                         RichText::new(if u.copied {
@@ -345,10 +345,10 @@ impl Panel {
                         } else {
                             t("Kopírovat odkaz", "Copy link")
                         })
-                        .strong(),
-                    )
+                        .color(super::BG).family(super::bold_family()),
+                    ).fill(super::ACCENT)
                     .min_size(vec2(width, 38.)),
-                )
+                )).inner
                 .clicked()
             {
                 ui.ctx().copy_text(u.url.clone());
@@ -362,8 +362,8 @@ impl Panel {
             );
         }
         ui.add_space(6.);
-        if ui
-            .add(Button::new(t("Ukončit sdílení", "Stop sharing")).min_size(vec2(width, 36.)))
+        if ui.horizontal(|ui| ui
+            .add(Button::new(t("Ukončit sdílení", "Stop sharing")).min_size(vec2(width, 36.)))).inner
             .clicked()
         {
             self.upload = None;

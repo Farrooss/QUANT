@@ -574,9 +574,7 @@ impl Panel {
         if !self.scanned {
             let (devices, ip) = phone::lan_devices(&settings.ip);
             self.devices = devices;
-            if !self.devices.iter().any(|(id, _)| id == &ip) {
-                settings.ip = ip;
-            }
+            settings.ip = ip;
             self.scanned = true;
         }
         ui.horizontal(|ui| {
@@ -665,7 +663,7 @@ impl Panel {
             settings.browser.clear();
         }
         ui.add_space(6.);
-        if ui
+        if ui.horizontal(|ui| ui
             .add_enabled(
                 !self.devices.is_empty(),
                 Button::new(
@@ -674,10 +672,10 @@ impl Panel {
                     } else {
                         t("Vytvořit QR kód", "Create pairing QR")
                     })
-                    .strong(),
-                )
+                    .color(super::BG).family(super::bold_family()),
+                ).fill(super::ACCENT)
                 .min_size(vec2(width, 38.)),
-            )
+            )).inner
             .clicked()
         {
             let ip = settings.ip.clone();

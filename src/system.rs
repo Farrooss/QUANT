@@ -429,13 +429,41 @@ mod platform {
         if !select && !p.is_file() {
             std::fs::create_dir_all(p).map_err(err)?;
         }
-        let target = if select && p.is_file() {
-            p.parent().ok_or("folder")?
-        } else {
-            p
-        };
+        if select && p.is_file() {
+            let file = p.to_owned();
+            // The file manager may have to start first, so do not hold up the UI.
+            std::thread::spawn(move || {
+                if show_item(&file).is_err()
+                    && let Some(dir) = file.parent()
+                {
+                    let _ = open_folder(dir);
+                }
+            });
+            return Ok(());
+        }
+        open_folder(p)
+    }
+
+    /// Asks the desktop's file manager to open the folder with the file selected.
+    fn show_item(p: &Path) -> Result<()> {
+        let uri = url::Url::from_file_path(p).map_err(|()| "folder")?;
+        zbus::blocking::Connection::session()
+            .and_then(|bus| {
+                bus.call_method(
+                    Some("org.freedesktop.FileManager1"),
+                    "/org/freedesktop/FileManager1",
+                    Some("org.freedesktop.FileManager1"),
+                    "ShowItems",
+                    &(vec![uri.as_str()], ""),
+                )
+            })
+            .map_err(err)?;
+        Ok(())
+    }
+
+    fn open_folder(p: &Path) -> Result<()> {
         Command::new("xdg-open")
-            .arg(target)
+            .arg(p)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

@@ -59,6 +59,7 @@ windows-sys = { version = "0.61", features=["Win32_System_DataExchange","Win32_S
 arboard={version="3.7",default-features=false,features=["image-data","wayland-data-control"]}
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+ab_glyph = "0.2"
 x11rb = { version = "0.13", features = ["randr"] }
 cpal = "0.18"
 libc = "0.2"

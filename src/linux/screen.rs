@@ -765,6 +765,7 @@ impl Hub {
             ui.label(label);
             ui.add(
                 TextEdit::singleline(key)
+                    .margin(eframe::egui::Margin::symmetric(9, 7))
                     .desired_width(150.)
                     .hint_text("Ctrl+Alt+F9"),
             );
@@ -788,6 +789,12 @@ impl Hub {
         }
     }
 
+    /// Whether a recording and the clip buffer are running.
+    pub fn running(&self) -> (bool, bool) {
+        let status = self.status.lock().unwrap();
+        (status.recording.is_some(), status.replay.is_some())
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, en: bool, clips: bool, s: &mut Settings) {
         let t = |cs: &'static str, eng: &'static str| tr(en, cs, eng);
         let status = self.status.lock().unwrap().clone();
@@ -804,20 +811,33 @@ impl Hub {
         };
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(
-                    !status.saving,
-                    Button::new(RichText::new(label).size(15.).strong()).min_size(vec2(190., 40.)),
-                )
+                .horizontal(|ui| {
+                    ui.add_enabled(
+                        !status.saving,
+                        Button::new(
+                            RichText::new(label)
+                                .size(15.)
+                                .color(super::BG)
+                                .family(super::bold_family()),
+                        )
+                        .fill(super::ACCENT)
+                        .min_size(vec2(190., 40.)),
+                    )
+                })
+                .inner
                 .clicked()
             {
                 let _ = self.tx.send(Order::Do(clips as usize));
             }
             if clips
                 && ui
-                    .add_enabled(
-                        running.is_some(),
-                        Button::new(t("Uložit klip", "Save clip")).min_size(vec2(130., 40.)),
-                    )
+                    .horizontal(|ui| {
+                        ui.add_enabled(
+                            running.is_some(),
+                            Button::new(t("Uložit klip", "Save clip")).min_size(vec2(130., 40.)),
+                        )
+                    })
+                    .inner
                     .clicked()
             {
                 let _ = self.tx.send(Order::Do(2));
@@ -1009,7 +1029,10 @@ impl Shot {
                 (t("Okno nebo oblast…", "Window or area…"), true),
             ] {
                 if ui
-                    .add_enabled(ready, Button::new(label).min_size(vec2(150., 36.)))
+                    .horizontal(|ui| {
+                        ui.add_enabled(ready, Button::new(label).min_size(vec2(150., 36.)))
+                    })
+                    .inner
                     .clicked()
                 {
                     self.start(ui.ctx(), interactive, s.delay);
