@@ -37,8 +37,12 @@ mod clicker;
 mod colour;
 #[path = "linux/connect.rs"]
 mod connect;
+#[path = "linux/desktop.rs"]
+mod desktop;
 #[path = "linux/disk.rs"]
 mod disk;
+#[path = "linux/guard.rs"]
+mod guard;
 #[path = "linux/input.rs"]
 mod input;
 #[path = "linux/limiter.rs"]
@@ -907,6 +911,7 @@ impl LinuxApp {
         let (tx, rx) = std::sync::mpsc::channel();
         let deps = engine::dependencies();
         let hub = screen::Hub::new(ctx, &p.screen, &p.folder, p.en);
+        guard::recover();
         let mut colour = colour::Panel::default();
         colour.restore(&p.colour);
         Self {
@@ -3371,6 +3376,7 @@ impl eframe::App for LinuxApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.hub.quit();
+        guard::finish();
     }
 }
 
@@ -3576,6 +3582,7 @@ pub fn run() -> eframe::Result {
                 std::process::exit(if check_package() { 0 } else { 2 });
             }
             limiter::ARGUMENT => std::process::exit(limiter::worker(&args[1..])),
+            guard::ARGUMENT => std::process::exit(guard::worker()),
             "--trigger" => {
                 let action = args.get(1).map_or("", String::as_str);
                 std::process::exit(match screen::trigger(action) {
