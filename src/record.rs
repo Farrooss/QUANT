@@ -21,7 +21,15 @@ pub struct Panel {
 }
 const REPORTS: &str = "https://github.com/noqter/QUANT/issues";
 /// Everyone who wrote code in the project. Bots are left out.
-const CREDITS: [&str; 4] = ["noqter", "paid4j", "piolunson", "AriCuteGirl"];
+const CREDITS: [&str; 7] = [
+    "noqter",
+    "paid4j",
+    "piolunson",
+    "AriCuteGirl",
+    "Maktumm",
+    "hexo27",
+    "clrealy",
+];
 
 // The public draft is deliberately separate from private notes and file paths.
 fn issue_url(id: &str, title: &str, description: &str) -> Option<String> {

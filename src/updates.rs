@@ -16,13 +16,10 @@ pub struct Panel {
     pub updated: bool,
 }
 /// What changed in this version, shown once after the update.
-const NEWS: [(&str, &str); 6] = [
-    ("Víc nástrojů najednou v kartách. Otevřeš je tlačítkem + nebo Ctrl+T.", "Open several tools in tabs with the + button or Ctrl+T."),
-    ("V knihovně vybereš víc souborů a najednou je zkopíruješ, exportuješ nebo smažeš.", "Select several files in the library to copy, export or delete them together."),
-    ("Dva nové nástroje: Knihovna symbolů a Anti screen share.", "Two new tools: Symbol library and Anti screen share."),
-    ("Nový vzhled Liquid glass v Nastavení → Vzhled.", "New Liquid glass look in Settings → Look."),
-    ("Klikání na počítačích s grafikou Intel by už mělo sedět.", "Clicks should land in the right place on Intel graphics."),
-    ("Plynulejší animace, spolehlivější nahrávání a desítka dalších oprav.", "Smoother animations, more reliable recording and ten more fixes."),
+const NEWS: [(&str, &str); 3] = [
+    ("QUANT je zase vidět na screenshotech a při sdílení obrazovky, i když běží klipy.", "Screenshots and screen shares show QUANT again, even while clips are running."),
+    ("V nahrávkách zůstává QUANT dál schovaný. V uloženém klipu ale může být vidět.", "Recordings still leave QUANT out. A saved clip can now show it."),
+    ("V Nastavení → Obecné najdeš lidi, kteří QUANT tvoří.", "Settings → General lists the people who build QUANT."),
 ];
 fn version(s: &str) -> Option<[u32; 3]> {
     let v = s.strip_prefix('v').unwrap_or(s);

@@ -750,7 +750,9 @@ fn cycle(
             let mut change = || {
                 if let Some(guard) = excluded.as_mut() {
                     // Other apps may capture the window while QUANT only buffers.
-                    let _ = guard.follow(h.0.lock().unwrap().recording);
+                    // The lock is released first, the UI thread may be waiting for it.
+                    let recording = h.0.lock().unwrap().recording;
+                    let _ = guard.follow(recording);
                 }
                 let next = desired();
                 let s = h.0.lock().unwrap();
