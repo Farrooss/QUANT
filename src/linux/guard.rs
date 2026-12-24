@@ -28,12 +28,27 @@ pub enum Step {
     Run(Vec<String>),
     /// A monitor that Virtual Display added.
     Display(super::extra_display::Ours),
+    /// The gamma ramp of a monitor on X11 or GNOME.
+    Ramp(super::ramps::Undo),
+    /// The saturation that an X11 driver applies.
+    Vibrance(super::colour_x11::Undo),
+    /// Hyprland's screen shader.
+    Shader(super::vibrance::Undo),
+    /// A new picture on Hyprland, which ends the gamma ramps with it.
+    Redraw,
+    /// The colour profile that KWin uses for a monitor.
+    Profile(super::colour_kde::Undo),
 }
 impl Step {
     fn run(&self) -> Result<()> {
         match self {
             Self::Run(argv) => run(argv),
             Self::Display(ours) => ours.remove(),
+            Self::Ramp(undo) => undo.run(),
+            Self::Vibrance(undo) => undo.run(),
+            Self::Shader(undo) => undo.run(),
+            Self::Redraw => super::vibrance::redraw(),
+            Self::Profile(undo) => undo.run(),
         }
     }
 }
@@ -318,6 +333,16 @@ impl Shared {
 /// after `Ok`. The same key replaces the earlier steps. `lasting` marks a
 /// change that the desktop saves in its own settings.
 pub fn arm(key: &str, steps: Vec<Step>, lasting: bool) -> Result<()> {
+    change(key, steps, lasting, || ())
+}
+/// Like `arm`, and makes the change itself, so that `finish` in another thread
+/// cannot come between the two and leave the change behind.
+pub fn change<T>(
+    key: &str,
+    steps: Vec<Step>,
+    lasting: bool,
+    make: impl FnOnce() -> T,
+) -> Result<T> {
     let entry = Entry {
         key: key.to_owned(),
         steps,
@@ -326,7 +351,16 @@ pub fn arm(key: &str, steps: Vec<Step>, lasting: bool) -> Result<()> {
     let mut shared = SHARED.lock().unwrap();
     shared.armed.retain(|e| e.key != key);
     shared.armed.push(entry.clone());
-    shared.ask(Order::Arm(entry))
+    shared.ask(Order::Arm(entry))?;
+    Ok(make())
+}
+/// Makes another change that the armed steps for this key also undo.
+pub fn again<T>(key: &str, make: impl FnOnce() -> T) -> Result<T> {
+    let shared = SHARED.lock().unwrap();
+    if !shared.armed.iter().any(|e| e.key == key) {
+        return Err("guard".into());
+    }
+    Ok(make())
 }
 /// Runs the steps for one key now. Nothing happens when it is not armed.
 pub fn undo(key: &str) -> Result<()> {

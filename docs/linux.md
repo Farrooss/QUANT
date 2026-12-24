@@ -212,8 +212,20 @@ them to the freedesktop trash.
   the tool stops, and also when QUANT exits, crashes or is killed.
 - **Auto clicker** picks its points on a screenshot. Esc or F6 stops it, and it
   does not start when it cannot read a keyboard to see those keys.
-- **Display colour** sets gamma ramps through RandR on X11 and
-  `wlr-gamma-control` on wlroots-style compositors and Hyprland.
+- **Display colour** has two parts, tone curves and digital vibrance:
+
+  | Desktop | Curves | Vibrance |
+  | --- | --- | --- |
+  | Hyprland | `wlr-gamma-control` | `decoration:screen_shader`, per monitor |
+  | Sway and similar | `wlr-gamma-control` | – |
+  | GNOME (Wayland) | mutter's `DisplayConfig` over D-Bus | – |
+  | KDE Plasma 6 (Wayland) | an ICC profile set with `kscreen-doctor` | the same profile |
+  | X11 | RandR gamma | the driver's `CTM` property, or `nvidia-settings` |
+
+  Everything returns when QUANT ends, also after a crash: a small second
+  process (`quant-linux --display-guard`) runs while colours are on and puts
+  back what was there. It leaves alone what another app or you changed since.
+  On Hyprland the shader is set again after a reload of the configuration.
 - **Uninstaller** removes desktop apps through pacman, apt, dnf, zypper or
   Flatpak. It shows what the package manager would remove and asks before
   doing it; leftover user files go to the trash.
@@ -223,8 +235,18 @@ them to the freedesktop trash.
 
 ## Limits
 
-- Display colour does not work on GNOME and KDE Wayland sessions, which do not
-  let apps set a gamma ramp. Digital vibrance is not available.
+- Display colour:
+  - Vibrance is not available on Sway, on GNOME Wayland sessions and with X11
+    drivers that have neither `CTM` nor `nvidia-settings`.
+  - On Hyprland, screenshots of a whole monitor include the vibrance. The
+    hardware cursor does not, nor does a fullscreen game with
+    `render:direct_scanout` on (it is off by default). A screen shader of your
+    own stays, and vibrance is off while it is set.
+  - Hyprland and Sway give the curves to one app at a time, so gammastep or
+    wlsunset must be closed first. hyprsunset works together with QUANT.
+  - KDE needs `kscreen-doctor` (package `libkscreen`, on Ubuntu
+    `libkscreen-bin`) and ignores the profile while HDR is on. A profile of
+    your own is replaced while QUANT runs and returns afterwards.
 - Virtual Display adds a new monitor only on Hyprland, sway, KDE Plasma and
   GNOME (Wayland). On X11 and other compositors it only shows an existing
   monitor. KDE Plasma picks the size itself. Accept its dialog with the mouse:
