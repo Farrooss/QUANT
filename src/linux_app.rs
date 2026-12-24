@@ -617,6 +617,7 @@ struct FormState {
     copied: Option<Instant>,
     photo: Option<PhotoState>,
     preview_frame: Option<TextureHandle>,
+    blur: quant::blur::Picker,
 }
 
 struct PhotoState {
@@ -1831,6 +1832,7 @@ impl LinuxApp {
             }
             self.form.files = dropped;
             self.form.preview_frame = None;
+            self.form.blur = Default::default();
             self.paths.clear();
             self.notice.clear();
         }
@@ -1860,6 +1862,7 @@ impl LinuxApp {
                 {
                     self.form.files.clear();
                     self.form.preview_frame = None;
+                    self.form.blur = Default::default();
                     self.paths.clear();
                     self.notice.clear();
                 }
@@ -1909,6 +1912,14 @@ impl LinuxApp {
             .get(&t.id)
             .cloned()
             .unwrap_or_else(|| t.opt.clone().unwrap_or_default());
+        let before = option.clone();
+        if t.id == "vblur"
+            && let Some(first) = self.form.files.first()
+            && self.form.blur.ui(ui, first, &option, en, ACCENT)
+        {
+            self.paths.clear();
+            self.notice.clear();
+        }
         if t.id == "paper" {
             let ext = self.form.files.first().and_then(|p| p.extension());
             let ext = ext.unwrap_or_default().to_string_lossy().to_lowercase();
@@ -1988,7 +1999,13 @@ impl LinuxApp {
         self.p.options.insert(t.id.clone(), option.clone());
         Self::hint(ui, t);
         ui.add_space(10.);
-        let ready = !self.busy && !self.form.files.is_empty();
+        // Nothing to cover would save a copy that still shows everything.
+        let covers = (t.id == "vblur").then(|| self.form.blur.option(&option));
+        if covers.is_some() && option != before {
+            self.paths.clear();
+            self.notice.clear();
+        }
+        let ready = !self.busy && !self.form.files.is_empty() && covers != Some(None);
         let action = t.action.as_deref().unwrap_or(tr(en, "Převést", "Convert"));
         if ui.horizontal(|ui| ui
             .add_enabled(ready, Button::new(RichText::new(action).color(BG).family(bold_family())).fill(ACCENT))).inner
@@ -2002,6 +2019,8 @@ impl LinuxApp {
                 .collect();
             let option = if t.id == "mega" {
                 format!("{}:{}", option, self.form.quality)
+            } else if let Some(Some(areas)) = covers {
+                areas
             } else {
                 option.clone()
             };
@@ -2020,6 +2039,7 @@ impl LinuxApp {
         if !files.is_empty() {
             self.form.files = files;
             self.form.preview_frame = None;
+            self.form.blur = Default::default();
             self.paths.clear();
             self.notice.clear();
         }
@@ -3618,7 +3638,7 @@ mod tests {
         let en = catalog(true);
         let cs = catalog(false);
         assert_eq!(en.len(), cs.len());
-        assert_eq!(cs.len(), 101);
+        assert_eq!(cs.len(), 102);
         let icons: HashMap<String, String> =
             serde_json::from_str(include_str!("../ui/icons.json")).unwrap();
         for t in &en {
@@ -3853,11 +3873,76 @@ mod tests {
     }
 
     #[test]
+    fn blur_area_needs_an_area_before_it_starts() {
+        let ctx = Context::default();
+        let mut app = LinuxApp::create(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("QUANT Recording 1.mp4");
+        let made = engine::hidden(Command::new(engine::tool("ffmpeg.exe")))
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=1"])
+            .args(["-c:v", "libx264"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        app.p.folder = dir.path().join("QUANT");
+        app.p.en = true;
+        app.last = app.p.clone();
+        app.reload_catalog();
+        app.select_tool(app.items.iter().position(|t| t.id == "vblur").unwrap());
+        app.form.files = vec![clip.clone()];
+        click_label(&ctx, &mut app, "Save covered copy", 200.);
+        assert!(!app.busy, "an uncovered copy must not be saved");
+        // The preview comes from FFmpeg in the background.
+        let raw = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0., 0.), vec2(1040., 720.))),
+            events,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let hint = loop {
+            assert!(start.elapsed() < Duration::from_secs(20), "no preview");
+            let out = ctx.run(raw(vec![]), |ctx| app.paint(ctx));
+            let hint = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) if t.galley.text().starts_with("Drag over") => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            });
+            if let Some(p) = hint {
+                break p;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let from = hint - vec2(60., 100.);
+        for event in [
+            egui::Event::PointerMoved(from),
+            press(from, true),
+            egui::Event::PointerMoved(from + vec2(60., 40.)),
+            press(from + vec2(60., 40.), false),
+        ] {
+            let _ = ctx.run(raw(vec![event]), |ctx| app.paint(ctx));
+        }
+        assert!(app.form.blur.option("blur").is_some());
+        // Another file starts without the old areas.
+        app.form.files = vec![dir.path().join("other.mp4")];
+        let _ = ctx.run(raw(vec![]), |ctx| app.paint(ctx));
+        assert!(app.form.blur.option("blur").is_none());
+        assert_eq!(app.p.options["vblur"], "blur", "areas must not reach the preferences");
+    }
+
+    #[test]
     fn every_catalog_tool_is_available() {
         let en = catalog(true);
         let missing: Vec<_> = en.iter().filter(|t| !supported(t)).map(|t| &t.id).collect();
         assert!(missing.is_empty(), "{missing:?}");
-        assert_eq!(en.len(), 101);
+        assert_eq!(en.len(), 102);
     }
 
     #[test]
