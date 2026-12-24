@@ -1458,5 +1458,14 @@
     "tags": "symbol znak znaky šipky matematika měny uvozovky hvězdy tvary čísla řečtina hudba příroda karty kopírovat schránka unicode",
     "group": "utils",
     "category": "other"
+  },
+  {
+    "id": "antiscreenshare",
+    "title": "Anti screen share",
+    "sub": "Celá obrazovka černá v záznamu",
+    "type": "cover",
+    "tags": "soukromí screenshot záznam sdílení obrazovky černá blokace krytí antiscreenshare",
+    "group": "utils",
+    "category": "other"
   }
 ]

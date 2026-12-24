@@ -2,6 +2,7 @@
 mod capture;
 mod clicker;
 mod connect;
+mod cover;
 mod controls;
 mod cues;
 mod deck;
@@ -221,7 +222,15 @@ impl Keys {
 }
 fn tray_menu(en: bool) -> Result<Menu> {
     let labels = if en {
-        ["Open", "Save clip", "Screenshot", "Switch size", "Output", "Quit"]
+        [
+            "Open",
+            "Save clip",
+            "Screenshot",
+            "Switch size",
+            "Output",
+            "Anti screen share",
+            "Quit",
+        ]
     } else {
         [
             "Otevřít",
@@ -229,11 +238,12 @@ fn tray_menu(en: bool) -> Result<Menu> {
             "Snímek obrazovky",
             "Přepnout velikost",
             "Výsledky",
+            "Krytí obrazovky",
             "Ukončit",
         ]
     };
     let menu = Menu::new();
-    for (key, label) in ["show", "clip", "shot", "mode", "folder", "quit"]
+    for (key, label) in ["show", "clip", "shot", "mode", "folder", "cover", "quit"]
         .into_iter()
         .zip(labels)
     {
@@ -246,6 +256,14 @@ fn tray(a: &AppHandle, en: bool) -> Result<tray_icon::TrayIcon> {
     let menu = tray_menu(en)?;
     let app = a.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| match e.id.0.as_str() {
+        "cover" => {
+            if cover::active() {
+                cover::hide();
+            } else if let Err(e) = cover::show(en) {
+                let _ = app.emit("capture-warning", e);
+                app.visible(true);
+            }
+        }
         "clip" => {
             if let Err(e) = capture::dispatch(&app, "clip") {
                 let _ = app.emit("capture-warning", e);
@@ -461,6 +479,7 @@ struct App {
     /// Switch between the two layouts after this frame.
     flip: bool,
     symbols: symbols::Panel,
+    cover: cover::Panel,
     animate: Option<(Instant, Vec2, Vec2)>,
     /// Mode and scale of the size limits that Windows currently enforces.
     limits: Option<(bool, bool, f32)>,
@@ -571,6 +590,7 @@ impl App {
             shot: Default::default(),
             flip: false,
             symbols: Default::default(),
+            cover: Default::default(),
             animate: None,
             limits: None,
         };
@@ -838,6 +858,7 @@ impl eframe::App for App {
         self.mixer.stop_listening();
         self.a.quit.store(true, SeqCst);
         clicker::click_stop();
+        cover::hide();
         self.cancel.store(true, SeqCst);
         self.tabs.cancel();
         capture::shutdown(&self.a.hub);

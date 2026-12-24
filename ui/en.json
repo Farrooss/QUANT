@@ -1458,5 +1458,14 @@
     "tags": "symbol character characters arrows math currency quotes stars shapes numbers greek music nature cards copy clipboard unicode znaky symboly kopirovat",
     "group": "utils",
     "category": "other"
+  },
+  {
+    "id": "antiscreenshare",
+    "title": "Anti screen share",
+    "sub": "Whole screen black in captures",
+    "type": "cover",
+    "tags": "privacy screenshot screen share recording block black antiscreenshare obrazovka sdílení záznam černá krytí",
+    "group": "utils",
+    "category": "other"
   }
 ]

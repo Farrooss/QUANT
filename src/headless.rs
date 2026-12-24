@@ -65,6 +65,7 @@ pub(super) fn mock() -> App {
         shot: Default::default(),
         flip: false,
         symbols: Default::default(),
+        cover: Default::default(),
         animate: None,
         limits: None,
     }
@@ -76,7 +77,7 @@ fn screens() {
     for en in [false, true] {
         a.p.en = en;
         a.items = catalog(en);
-        assert_eq!(a.items.len(), 102);
+        assert_eq!(a.items.len(), 103);
         for id in ["island", "portal", "deck", "pulse", "pocket"] {
             assert!(!a.items.iter().any(|t| t["id"] == id));
         }
