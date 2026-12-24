@@ -420,7 +420,7 @@ impl App {
             .on_hover_cursor(CursorIcon::PointingHand);
         let color = MUTED.lerp_to_gamma(
             TEXT,
-            ui.ctx().animate_bool(link.id.with("hover"), link.hovered()),
+            controls::hover(ui.ctx(), link.id.with("hover"), link.hovered()),
         );
         if !settings {
             self.icon(
@@ -490,9 +490,7 @@ impl App {
                 Sense::hover()
             },
         );
-        let hover = ui
-            .ctx()
-            .animate_bool(res.id.with("hover"), enabled && res.hovered());
+        let hover = controls::hover(ui.ctx(), res.id.with("hover"), enabled && res.hovered());
         let primary = !record && enabled;
         let bg = if primary {
             green().lerp_to_gamma(bright(), hover)
@@ -626,7 +624,7 @@ impl App {
                 vec2(ui.available_width(), if self.p.compact { 21. } else { 30. }),
                 Sense::click(),
             );
-            let glow = ui.ctx().animate_bool(res.id.with("hover"), res.hovered());
+            let glow = controls::hover(ui.ctx(), res.id.with("hover"), res.hovered());
             let fg = MUTED.lerp_to_gamma(TEXT, glow);
             let line = controls::single_line(
                 ui,
@@ -1334,9 +1332,7 @@ impl App {
                     let remove = ui
                         .interact(del, ui.id().with(("clear-binding", i)), Sense::click())
                         .on_hover_cursor(CursorIcon::PointingHand);
-                    let hover = ui
-                        .ctx()
-                        .animate_bool(remove.id.with("hover"), remove.hovered());
+                    let hover = controls::hover(ui.ctx(), remove.id.with("hover"), remove.hovered());
                     ui.painter().rect_filled(
                         Rect::from_center_size(del.center(), Vec2::splat(21.)),
                         6,

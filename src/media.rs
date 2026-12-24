@@ -326,7 +326,7 @@ fn icon_button(
         .interact(rect, ui.id().with(("icon", key, hint)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     controls::tooltip(&resp, hint);
-    let hover = ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered());
+    let hover = controls::hover(ui.ctx(), resp.id.with("hover"), resp.hovered());
     ui.painter().rect_filled(
         rect,
         7,
@@ -405,10 +405,45 @@ impl App {
             Err(msg) => self.notice = record::message(self.p.en, &msg),
         }
     }
-    pub fn feedback_ui(&mut self, ui: &mut Ui) {
+    /// Draws the notice above a page. The page below is laid out in its final
+    /// place. Shift its shapes by the returned distance to slide it there.
+    pub fn feedback_ui(&mut self, ui: &mut Ui) -> f32 {
+        let top = ui.cursor().top();
+        let height = if controls::compact(ui) { 34. } else { 40. };
+        let ctx = ui.ctx().clone();
+        // Work that ends at once must not flash a spinner.
+        let started = Id::new("work-started");
+        let now = ctx.input(|i| i.time);
+        let working = if self.files.pending || self.busy {
+            let since = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(started, || now));
+            let wait = 0.1 - (now - since);
+            if wait > 0. {
+                ctx.request_repaint_after(Duration::from_secs_f64(wait));
+            }
+            wait <= 0.
+        } else {
+            ctx.data_mut(|d| d.remove::<f64>(started));
+            false
+        };
+        let shown = working
+            || !self.notice.is_empty()
+            || self
+                .files
+                .feedback
+                .as_ref()
+                .is_some_and(|(_, time)| time.elapsed() < Duration::from_secs(3));
+        let space = if shown { height + ui.spacing().item_spacing.y } else { 0. };
+        let open = controls::glide(&ctx, Id::new("feedback-space"), space);
+        // Uncovered from above by the sliding page, never drawn under it.
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(clip.with_max_y(clip.bottom().min(top + open)));
+        self.feedback_banner(ui, working, height);
+        ui.set_clip_rect(clip);
+        controls::snap(&ctx, open - space)
+    }
+    fn feedback_banner(&mut self, ui: &mut Ui, working: bool, height: f32) {
         let en = self.p.en;
         let error = !self.notice.is_empty();
-        let working = self.files.pending || self.busy;
         let (msg, color) = if working {
             (
                 if self.files.pending {
@@ -433,14 +468,7 @@ impl App {
             return;
         };
         let small = controls::compact(ui);
-        // The notice slides open and pushes the page down.
-        let shown = controls::enter(ui.ctx(), Id::new("feedback"), Id::new(msg).value());
-        let r = ui
-            .allocate_space(vec2(
-                ui.available_width(),
-                if small { 34. } else { 40. } * (0.4 + 0.6 * shown),
-            ))
-            .1;
+        let r = ui.allocate_space(vec2(ui.available_width(), height)).1;
         ui.painter().rect(
             r,
             8,
@@ -917,7 +945,7 @@ impl App {
                     ));
                 }
                 let open = open.on_hover_cursor(CursorIcon::PointingHand);
-                let hover = ui.ctx().animate_bool(open.id.with("hover"), open.hovered());
+                let hover = controls::hover(ui.ctx(), open.id.with("hover"), open.hovered());
                 let bg = PANEL.lerp_to_gamma(Color32::from_rgb(33, 33, 38), hover);
                 let line = if picked { Stroke::new(1.5_f32, green()) } else { Stroke::new(1.0_f32, LINE) };
                 ui.painter().rect(r, 9, bg, line, StrokeKind::Inside);
@@ -1370,10 +1398,12 @@ impl App {
                 2,
                 TEXT,
             );
-            ui.painter().circle_filled(
+            let over = controls::hover(ui.ctx(), level.id, level.hovered() || level.dragged());
+            controls::knob(
+                ui.painter(),
                 pos2(level_bar.left() + level_w * shown, y),
-                if level.hovered() || level.dragged() { 5.5 } else { 4. },
-                TEXT,
+                4.5,
+                over,
             );
             let seek = ui
                 .interact(rail, ui.id().with("seek"), Sense::click_and_drag())
@@ -1452,15 +1482,8 @@ impl App {
             ui.painter()
                 .rect_filled(bar, 2, Color32::from_rgb(59, 59, 65));
             ui.painter().rect_filled(bar.with_max_x(x), 2, TEXT);
-            ui.painter().circle_filled(
-                pos2(x, y),
-                if seek.hovered() || seek.dragged() {
-                    6.
-                } else {
-                    4.5
-                },
-                TEXT,
-            );
+            let over = controls::hover(ui.ctx(), seek.id, seek.hovered() || seek.dragged());
+            controls::knob(ui.painter(), pos2(x, y), 5., over);
             if playing || change || play || duration == 0. || mute || new_volume.is_some() {
                 ui.ctx()
                     .request_repaint_after(Duration::from_millis(if full || !small {

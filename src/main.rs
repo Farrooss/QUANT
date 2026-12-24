@@ -457,7 +457,8 @@ struct App {
     sorter: sorter::Panel,
     share: share::Panel,
     shot: shot::Panel,
-    animate: Option<(Instant, Vec2, Vec2)>,
+    /// Switch between the two layouts after this frame.
+    flip: bool,
     /// Mode and scale of the size limits that Windows currently enforces.
     limits: Option<(bool, bool, f32)>,
 }
@@ -565,7 +566,7 @@ impl App {
             sorter: Default::default(),
             share: Default::default(),
             shot: Default::default(),
-            animate: None,
+            flip: false,
             limits: None,
         };
         app.page = "tools".into();

@@ -63,7 +63,7 @@ pub(super) fn mock() -> App {
         sorter: Default::default(),
         share: Default::default(),
         shot: Default::default(),
-        animate: None,
+        flip: false,
         limits: None,
     }
 }
@@ -881,7 +881,7 @@ fn windows_light_mode_keeps_the_dark_look() {
             // Labels are nearly white, so every button must stay dark.
             assert!(w.weak_bg_fill.r() < 60, "{system:?} {:?}", w.weak_bg_fill);
         }
-        assert_eq!(style.animation_time, 0.13);
+        assert_eq!(style.animation_time, layout::MOTION);
     }
 }
 #[test]
@@ -1677,7 +1677,12 @@ fn compact_resize_keeps_window_visible() {
         .unwrap();
     assert!(visible < resize);
     assert!(!a.p.compact);
-    assert!(a.animate.is_some());
+    // One step to the final size, not a series of sizes between the modes.
+    let size = cmds.iter().find_map(|c| match c {
+        ViewportCommand::InnerSize(size) => Some(*size),
+        _ => None,
+    });
+    assert_eq!(size, Some(vec2(980., 660.)));
 }
 
 #[test]
@@ -1701,16 +1706,17 @@ fn native_tray_resize() {
             } else if self.phase == 1 {
                 self.app.toggle();
                 self.phase = 2;
-            } else if self.app.animate.is_none() {
+            } else {
                 assert_ne!(unsafe { IsWindowVisible(h) }, 0, "phase {}", self.phase);
                 let width = ctx.input(|i| i.screen_rect().width());
-                if self.phase == 2 {
-                    assert!((width - 980.).abs() < 2., "{width}");
-                    self.app.toggle();
-                    self.phase = 3;
-                } else {
-                    assert!((width - 476.).abs() < 2., "{width}");
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                let want = if self.phase == 2 { 980. } else { 476. };
+                if (width - want).abs() < 2. {
+                    if self.phase == 2 {
+                        self.app.toggle();
+                        self.phase = 3;
+                    } else {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
                 }
             }
             self.app.draw(ctx);
@@ -2232,7 +2238,7 @@ fn tour_navigation() {
     assert!(!a.guide.open && a.p.toured && a.page == "tools");
 }
 
-/// Moves between pages with animations on. The content must rise in, the menu
+/// Moves between pages with animations on. The content must fade in, the menu
 /// pill must travel and repaints must stop once everything has arrived.
 #[test]
 fn motion_settles() {
@@ -2276,7 +2282,7 @@ fn motion_settles() {
     }
     assert!((5..=16).contains(&moving), "{moving}");
     assert!(frames[2] != frames[29] && frames[28] == frames[29]);
-    // A press sinks the button and lets go again.
+    // A press darkens the button and lets go again.
     let at = pos2(400., 22.);
     let button = |pressed| eframe::egui::Event::PointerButton {
         pos: at,
@@ -2379,4 +2385,184 @@ fn native_window_without_caption() {
     )
     .unwrap();
     assert!(seen.load(SeqCst));
+}
+/// Draws one state change frame by frame. `VECTRA_TEST_MOTION` names the folder
+/// that receives one strip per change, for looking at curves and overlaps.
+#[test]
+fn motion_strips() {
+    let Ok(folder) = std::env::var("VECTRA_TEST_MOTION") else {
+        return;
+    };
+    type Step = fn(&mut App);
+    let changes: [(&str, bool, Step, Step); 8] = [
+        ("menu", false, |_| {}, |a| a.go("library")),
+        ("menu_far", false, |_| {}, |a| a.go("settings")),
+        ("menu_small", true, |_| {}, |a| a.go("library")),
+        ("tabs", false, |_| {}, |a| a.p.category = 3),
+        ("notice", false, |_| {}, |a| a.success("File copied")),
+        (
+            "notice_off",
+            false,
+            |a| a.success("File copied"),
+            |a| a.files.feedback = None,
+        ),
+        ("switch", false, |a| a.go("settings"), |a| a.p.resume = [true; 2]),
+        (
+            "guide",
+            false,
+            |a| {
+                a.guide.start();
+                a.guide.step = 1;
+            },
+            |a| a.guide.step = 2,
+        ),
+    ];
+    for (name, small, before, after) in changes {
+        let mut a = mock();
+        let ctx = a.a.ctx.clone();
+        ctx.style_mut(|s| s.animation_time = layout::MOTION);
+        a.p.compact = small;
+        a.p.en = true;
+        a.items = catalog(true);
+        let size = if small { vec2(476., 300.) } else { vec2(820., 480.) };
+        let mut tex = HashMap::new();
+        before(&mut a);
+        let mut time = 0.;
+        let mut frame = |a: &mut App, step: f64| {
+            time += step;
+            let out = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ctx| a.draw(ctx),
+            );
+            raster(&ctx, out, size, &mut tex)
+        };
+        for _ in 0..90 {
+            frame(&mut a, 1. / 60.);
+        }
+        after(&mut a);
+        let shown: Vec<_> = (0..16)
+            .map(|_| frame(&mut a, 1. / 60.))
+            .enumerate()
+            .filter(|(i, _)| [0, 1, 2, 3, 4, 6, 8, 11, 15].contains(i))
+            .map(|(_, img)| img)
+            .collect();
+        let (w, h) = (size.x as u32, size.y as u32);
+        let mut strip = image::RgbImage::new(w * 3, h * 3);
+        for (i, img) in shown.iter().enumerate() {
+            image::imageops::replace(
+                &mut strip,
+                img,
+                (i as u32 % 3 * w).into(),
+                (i as u32 / 3 * h).into(),
+            );
+        }
+        strip
+            .save(Path::new(&folder).join(format!("{name}.png")))
+            .unwrap();
+    }
+}
+
+/// The menu pill used to slide behind the rows, and a notice squeezed its text.
+/// Both must stay whole in every frame, and a closed picker must not flash.
+#[test]
+fn motion_never_hides_or_flashes() {
+    let mut a = mock();
+    let ctx = a.a.ctx.clone();
+    a.p.compact = false;
+    a.p.free_size = false;
+    a.p.en = true;
+    a.items = catalog(true);
+    ctx.style_mut(|s| s.animation_time = layout::MOTION);
+    let size = vec2(820., 480.);
+    let mut tex = HashMap::new();
+    let mut time = 0.;
+    let mut frame = |a: &mut App, events: Vec<eframe::egui::Event>| {
+        time += 1. / 60.;
+        let out = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ctx| a.draw(ctx),
+        );
+        raster(&ctx, out, size, &mut tex)
+    };
+    let white = |img: &image::RgbImage| {
+        (0..157)
+            .flat_map(|x| (60..260).map(move |y| (x, y)))
+            .filter(|&(x, y)| img.get_pixel(x, y).0.iter().all(|c| *c > 240))
+            .count()
+    };
+    for _ in 0..30 {
+        frame(&mut a, vec![]);
+    }
+    let full = white(&frame(&mut a, vec![]));
+    a.go("library");
+    for i in 0..15 {
+        let now = white(&frame(&mut a, vec![]));
+        assert!(now * 10 > full * 9, "frame {i}: {now} of {full}");
+    }
+    // A notice pushes the page down. The header above it never changes and the
+    // page reaches the bottom of the window all the way.
+    a.go("tools");
+    for _ in 0..30 {
+        frame(&mut a, vec![]);
+    }
+    let part = |img: &image::RgbImage, y, h| image::imageops::crop_imm(img, 158, y, 645, h).to_image();
+    let header = part(&frame(&mut a, vec![]), 0, 60);
+    a.success("File copied");
+    for i in 0..30 {
+        if i == 15 {
+            a.files.feedback = None;
+        }
+        let img = frame(&mut a, vec![]);
+        assert!(part(&img, 0, 60) == header, "header moved in frame {i}");
+        let bottom = part(&img, 440, 40);
+        assert!(bottom.pixels().any(|p| p.0[0] > 20), "gap below in frame {i}");
+    }
+    a.go("settings");
+    for _ in 0..30 {
+        frame(&mut a, vec![]);
+    }
+    let light = |img: &image::RgbImage| {
+        img.pixels().map(|p| p.0.iter().map(|c| *c as u64).sum::<u64>()).sum::<u64>()
+    };
+    let open = light(&frame(&mut a, vec![]));
+    let at = pos2(717., 228.);
+    let button = |pressed| eframe::egui::Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(&mut a, vec![eframe::egui::Event::PointerMoved(at)]);
+    frame(&mut a, vec![button(true)]);
+    frame(&mut a, vec![button(false), eframe::egui::Event::PointerGone]);
+    for _ in 0..30 {
+        frame(&mut a, vec![]);
+    }
+    assert!(ctx.memory(|m| m.any_popup_open()));
+    let escape = eframe::egui::Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    let mut last = light(&frame(&mut a, vec![escape]));
+    assert!(last * 10 < open * 6, "{last} {open}");
+    let mut steps = 0;
+    for _ in 0..15 {
+        let now = light(&frame(&mut a, vec![]));
+        assert!(now >= last, "{now} after {last}");
+        steps += usize::from(now > last);
+        last = now;
+    }
+    assert!(steps >= 4 && last * 100 > open * 98, "{steps} {last} {open}");
 }

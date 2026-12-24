@@ -181,19 +181,10 @@ pub fn attach(hwnd: isize, ctx: &Context, bare: bool) {
     }
 }
 impl App {
-    /// The corner to drag, and a short fade when the width changes the layout.
+    /// The corner to drag. The page itself fades in when the width changes the layout.
     pub(super) fn free_window(&self, ctx: &Context) {
         let p = ctx.layer_painter(LayerId::new(eframe::egui::Order::Foreground, Id::new("free")));
         let screen = ctx.input(|i| i.screen_rect());
-        let on = ctx.animate_bool_with_time(
-            Id::new("free-layout"),
-            self.p.compact,
-            ctx.style().animation_time * 1.4,
-        );
-        let cover = if self.p.compact { 1. - on } else { on };
-        if cover > 0. {
-            p.rect_filled(screen, 0, layout::BG.gamma_multiply(cover * 0.5));
-        }
         if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             return;
         }
