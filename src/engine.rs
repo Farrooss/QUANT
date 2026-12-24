@@ -129,9 +129,11 @@ pub fn finder_pixels(path: &Path) -> Result<Vec<u8>> {
     if !path.is_absolute() || !path.is_file() {
         return Err("Vyber existující místní soubor.".into());
     }
-    let img = pictures::read(path)?.into_rgba8();
+    let img = pictures::read(path, |size, _, _| 3. * size)?.into_rgba8();
     let (w, h) = img.dimensions();
     let mut pixels = img.into_raw();
+    // Growing by half for eight bytes would be a waste.
+    pixels.reserve_exact(8);
     pixels.extend(w.to_le_bytes());
     pixels.extend(h.to_le_bytes());
     Ok(pixels)
@@ -1195,7 +1197,12 @@ pub fn process_many(job: Job, output: &Path, cancel: &AtomicBool) -> Result<Vec<
             file
         }
         "cutout" | "convert" | "resize" | "rotate" => {
-            let img = pictures::read(src)?;
+            let img = pictures::read(src, |size, w, h| match kind {
+                "resize" => pictures::resize_need(size, w, h, opt.parse().unwrap_or(1)),
+                // The model itself takes over half a gigabyte.
+                "cutout" => 3. * size + 700e6,
+                _ => 3. * size,
+            })?;
             let (img, tag, ext) = match kind {
                 "rotate" => {
                     let rotated = match opt {
