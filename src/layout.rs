@@ -418,6 +418,7 @@ impl App {
         self.phone.leave();
         self.mixer.stop_listening();
         self.cancel_file_edit();
+        self.files.picked.clear();
         self.files.feedback = None;
         self.preview = None;
         self.cancel_bind();
@@ -1614,6 +1615,8 @@ impl App {
             } else if self.delete.is_some() || self.files.rename.is_some() {
                 self.cancel_file_edit();
                 self.notice.clear()
+            } else if self.page == "library" && !self.files.picked.is_empty() {
+                self.files.picked.clear()
             } else if self.page != "tools" || self.searching {
                 self.go("tools")
             } else if self.tray.is_some() {

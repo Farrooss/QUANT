@@ -657,15 +657,9 @@ impl App {
                 "trash-done" => {
                     self.files.pending = false;
                     self.files.dirty = true;
-                    if let Some(msg) = v.as_str() {
-                        self.notice = record::message(self.p.en, msg)
-                    } else {
-                        self.success(layout::tr(
-                            self.p.en,
-                            "Přesunuto do koše",
-                            "Moved to Recycle Bin",
-                        ))
-                    }
+                    let (total, failed, msg): (usize, usize, String) =
+                        serde_json::from_value(v).unwrap_or_default();
+                    self.trashed(total, failed, &msg)
                 }
                 "result" => {
                     self.busy = false;
