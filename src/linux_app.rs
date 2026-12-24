@@ -1695,7 +1695,12 @@ impl LinuxApp {
             "microphone" => self.audio.microphone(ui, en, &mut self.p.audio),
             "voice" => self.audio.voice(ui, en, &mut self.p.audio),
             "clicker" => self.clicker.ui(ui, en, &mut self.p.clicker),
-            "display" => self.colour.ui(ui, en, &mut self.p.colour),
+            // Taller than a small window.
+            "display" => {
+                ScrollArea::vertical()
+                    .id_salt(&t.id)
+                    .show(ui, |ui| self.colour.ui(ui, en, &mut self.p.colour));
+            }
             "uninstall" => self.apps.ui(ui, en),
             "limiter" => self.limiter.ui(ui, en, &mut self.p.limiter),
             "netcheck" => self.netcheck.ui(ui, en, ACCENT, |ui, label| {
@@ -1703,7 +1708,9 @@ impl LinuxApp {
                 ui.add(Button::new(text).fill(ACCENT)).clicked()
             }),
             "wificam" | "clipboard" | "wifimic" | "touchpad" | "second" | "speaker" => {
-                self.connect.ui(ui, en, &t.kind, &mut self.p.mobile);
+                ScrollArea::vertical().id_salt(&t.id).show(ui, |ui| {
+                    self.connect.ui(ui, en, &t.kind, &mut self.p.mobile);
+                });
             }
             "restore" => self.restore.ui(ui, en, &self.p.folder),
             "narration" => {
