@@ -437,12 +437,19 @@ pub fn media_url(job: &Job) -> Result<String> {
         if matches!(
             host,
             "x.com" | "www.x.com" | "twitter.com" | "www.twitter.com" | "mobile.twitter.com"
-        ) && let [user, "status", id] = parts.as_slice()
+        ) && let [user, "status", id, media @ ..] = parts.as_slice()
             && user.len() <= 15
             && !user.contains('-')
             && numeric(id)
         {
-            return Ok(format!("https://twitter.com/{user}/status/{id}"));
+            // X adds the opened photo or video to the address.
+            let video = match media {
+                [] => String::new(),
+                ["photo", n] if numeric(n) => String::new(),
+                ["video", n] if numeric(n) => format!("/video/{n}"),
+                _ => return Err(msg.into()),
+            };
+            return Ok(format!("https://twitter.com/{user}/status/{id}{video}"));
         }
         return Err(msg.into());
     }
@@ -517,6 +524,16 @@ mod link_tests {
             ),
             (
                 "twitter",
+                "https://x.com/Example/status/123456/video/2",
+                "https://twitter.com/Example/status/123456/video/2",
+            ),
+            (
+                "twitter",
+                "x.com/Example/status/123456/photo/1",
+                "https://twitter.com/Example/status/123456",
+            ),
+            (
+                "twitter",
                 "twitter.com/i/status/123",
                 "https://twitter.com/i/status/123",
             ),
@@ -536,6 +553,8 @@ mod link_tests {
                     "streamable.com.evil.example/123",
                     "x.com/test",
                     "x.com/test/status/test",
+                    "x.com/test/status/123/video/x",
+                    "x.com/test/status/123/likes/1",
                     "dai.ly/a%2Fb",
                     "dailymotion.com/playlist/x123",
                     "https://x.com@evil.example/user/status/123",
