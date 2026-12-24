@@ -1347,6 +1347,12 @@ fn show_photo(ui: &mut Ui, id: &str, ph: &mut Photo, en: bool) {
         copy_feedback(ui, en);
     }
 }
+#[cfg(test)]
+impl Form {
+    pub fn text(&mut self) -> &mut String {
+        &mut self.input
+    }
+}
 impl App {
     pub fn work(
         &mut self,
@@ -1361,10 +1367,11 @@ impl App {
         self.notice.clear();
         let cancel = self.cancel.clone();
         let a = self.a.clone();
+        let tab = self.tabs.current();
         std::thread::spawn(move || {
-            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&cancel)))
+            let (paths, msg) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&cancel)))
                 .unwrap_or_else(|_| (vec![], String::from("Error")));
-            let _ = a.emit("result", out);
+            let _ = a.emit("result", (tab, paths, msg));
         });
     }
     pub fn tool_ui(&mut self, ui: &mut Ui) {

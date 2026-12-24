@@ -320,8 +320,9 @@ fn scroll(ui: &mut Ui, key: impl std::hash::Hash, reset: bool, draw: impl FnOnce
 }
 impl App {
     pub(super) fn open_tool(&mut self, i: usize) {
-        let capture = self.items[i]["id"] == "capture";
-        let clips = self.items[i]["id"] == "clipping";
+        if !self.tab_for(i) {
+            return;
+        }
         self.selected = i;
         if let Some(id) = self.items[i]["id"].as_str() {
             let uses = self.p.look.uses.entry(id.into()).or_default();
@@ -331,13 +332,7 @@ impl App {
         self.click_session.confirm_clear = false;
         self.display.confirm_reset();
         self.paths.clear();
-        self.go(if capture {
-            "capture"
-        } else if clips {
-            "clipping"
-        } else {
-            "tool"
-        });
+        self.go(self.tool_page(i));
     }
 
     pub fn toggle(&mut self) {
@@ -413,7 +408,15 @@ impl App {
             self.suite.portal.stop();
         }
         self.storage.leave();
-        self.vision = Default::default();
+        let items = &self.items;
+        if self.tabs.has(|i| matches!(items[i]["type"].as_str(), Some("ocr" | "translate"))) {
+            self.vision.pause();
+        } else {
+            self.vision = Default::default();
+        }
+        if !matches!(id, "tools" | "favorites") {
+            self.tabs.adding = false;
+        }
         self.sorter.leave();
         self.phone.leave();
         self.mixer.stop_listening();
@@ -856,6 +859,10 @@ impl App {
                     }
                 }
             }
+        }
+        if self.can_add_tab() {
+            right -= h + 4.;
+            self.tab_button(ui, Rect::from_center_size(pos2(right + h / 2., cy), Vec2::splat(h)));
         }
         let title = Rect::from_min_max(
             pos2(left, r.top()),
@@ -1453,12 +1460,18 @@ impl App {
                         self.go("report");
                         break;
                     }
-                    if res.clicked() {
+                    let ctrl = ui.input(|k| k.modifiers.command);
+                    let mut tab = res.middle_clicked() || res.clicked() && ctrl;
+                    if res.clicked() && !ctrl {
                         self.open_tool(i);
                         break;
                     }
                     let mut hide = false;
                     res.context_menu(|ui| {
+                        if ui.button(tr(en, "Otevřít v nové kartě", "Open in a new tab")).clicked() {
+                            tab = true;
+                            ui.close_menu();
+                        }
                         let hidden = self.p.look.hidden.contains(id);
                         if ui
                             .button(if hidden {
@@ -1472,6 +1485,11 @@ impl App {
                             ui.close_menu();
                         }
                     });
+                    if tab {
+                        self.tabs.adding = true;
+                        self.open_tool(i);
+                        break;
+                    }
                     if hide && !self.p.look.hidden.remove(id) {
                         self.p.look.hidden.insert(id.into());
                     }
@@ -1640,6 +1658,7 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::M)) {
             self.toggle()
         }
+        self.tab_keys(ctx);
         let screen = ctx.input(|i| i.screen_rect().size());
         // Sizes slide with the window instead of jumping at fixed widths.
         let pad = if small { 14. } else { roomy(screen.x, 15., 28.) };
@@ -1670,6 +1689,7 @@ impl App {
                     ))
                     .1;
                 self.header(ui, r);
+                self.tab_strip(ui);
                 ui.spacing_mut().item_spacing = if small { vec2(6., 7.) } else { vec2(10., 10.) };
                 self.feedback_ui(ui);
                 if self.phone.sharing()

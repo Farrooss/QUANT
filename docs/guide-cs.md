@@ -109,6 +109,8 @@ Přepnutí nástroje a minimalizace standardně sdílení také ukončí. Pro je
 
 ## Práce s nástroji
 
+Tlačítkem **+** vedle názvu nástroje nebo Ctrl+T otevřeš další nástroj v nové kartě. Stejně funguje Ctrl a kliknutí, prostřední tlačítko myši nebo pravé tlačítko na kartě nástroje v nabídce. Každá karta si drží svoje vstupy, výsledek i běžící úlohu. Přepínáš je kliknutím nebo Ctrl+Tab, pořadí změníš tažením a kartu zavřeš křížkem, prostředním tlačítkem nebo Ctrl+W. Zavření zruší její běžící úlohu. Najednou může být otevřeno 8 karet, každý nástroj jednou. Přenos do mobilu, mikrofon a další živé nástroje se při přepnutí karty zastaví stejně jako při odchodu z nástroje.
+
 Vlajka vedle hvězdičky otevře formulář pro vybraný nástroj. Na kartě **Hlášení** popiš chybu a kroky k jejímu zopakování. **Pokračovat na GitHub** předá popis, název a identifikátor nástroje, verzi QUANT a označení Windows x64 do předvyplněného formuláře na GitHubu. Nepiš do něj osobní údaje. Přihlas se, zkontroluj text a potvrď vytvoření veřejného hlášení. Ponech v názvu předponu `[QUANT]`, aby GitHub přiřadil hlášení správci. Stav najdeš v [GitHub Issues](https://github.com/noqter/QUANT/issues).
 
 **Soukromá poznámka** slouží pouze pro tento počítač. Červená vlajka znamená uloženou poznámku nebo chybějící součást.

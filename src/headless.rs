@@ -32,6 +32,7 @@ pub(super) fn mock() -> App {
         limiter: Default::default(),
         netcheck: Default::default(),
         tool: Default::default(),
+        tabs: Default::default(),
         busy: false,
         cancel: Default::default(),
         paths: vec![],
@@ -224,6 +225,8 @@ fn preview() {
             ("profiles", 0),
             ("report", 0),
             ("library", 0),
+            ("tabs", 0),
+            ("manytabs", 0),
             ("confirm", 0),
             ("rename", 0),
             ("player", 0),
@@ -499,6 +502,15 @@ fn preview() {
             };
             if name == "sample" {
                 a.tool.sample(&ctx);
+            }
+            a.tabs = Default::default();
+            if matches!(name, "tabs" | "manytabs") {
+                let ids = ["convert", "json", "palette", "ocr", "qr", "case", "count", "units"];
+                for id in &ids[..if name == "tabs" { 3 } else { 8 }] {
+                    let i = a.items.iter().position(|t| t["id"] == *id).unwrap();
+                    a.tabs.adding = true;
+                    a.open_tool(i);
+                }
             }
             a.delete = None;
             a.preview = None;
@@ -1045,6 +1057,122 @@ fn ready_clip_saves_in_one_click() {
         pointer_frame(&mut a, pt, Some(false));
         assert_eq!(a.a.hub.view().saving, 1, "{small}");
         assert!(!a.a.hub.view().recording);
+    }
+}
+
+#[test]
+fn tool_tabs_keep_their_own_work() {
+    use eframe::egui::Event as E;
+    for small in [true, false] {
+        let mut a = mock();
+        a.p.free_size = false;
+        a.p.compact = small;
+        let size = if small { vec2(476., 300.) } else { vec2(980., 660.) };
+        let frame = |a: &mut App, events: Vec<E>, modifiers: Modifiers| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                modifiers,
+                predicted_dt: 0.1,
+                ..Default::default()
+            };
+            a.a.ctx.clone().run(input, |ctx| a.draw(ctx))
+        };
+        let key = |a: &mut App, key, modifiers| {
+            let press = E::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+            frame(a, vec![press], modifiers);
+        };
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        let find = |a: &App, id: &str| a.items.iter().position(|t| t["id"] == id).unwrap();
+        let (json, case, count) = (find(&a, "json"), find(&a, "case"), find(&a, "count"));
+
+        // Without tabs a tool replaces the previous one and starts empty, as before.
+        a.open_tool(json);
+        *a.tool.text() = "old".into();
+        a.open_tool(case);
+        a.open_tool(json);
+        assert_eq!((a.tabs.tools(), a.tool.text().as_str()), (vec![json], ""));
+
+        frame(&mut a, vec![], Modifiers::NONE);
+        *a.tool.text() = "one".into();
+        let (go, wait) = mpsc::channel::<()>();
+        a.work(move |_| {
+            wait.recv().unwrap();
+            (vec!["one.png".into()], String::new())
+        });
+        assert!(a.busy);
+        key(&mut a, Key::T, ctrl);
+        assert_eq!(a.page, "tools");
+        a.open_tool(case);
+        assert_eq!(a.tabs.tools(), [json, case]);
+        assert!(!a.busy && a.tabs.busy() && a.tool.text().is_empty());
+        frame(&mut a, vec![], Modifiers::NONE);
+        *a.tool.text() = "two".into();
+        // The job ends in the tab that started it.
+        go.send(()).unwrap();
+        let now = Instant::now();
+        while a.tabs.busy() && now.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+            a.events();
+        }
+        assert!(a.paths.is_empty() && a.files.feedback.is_none());
+        key(&mut a, Key::Tab, ctrl);
+        assert_eq!((a.selected, a.tool.text().as_str()), (json, "one"));
+        assert_eq!(a.paths, [PathBuf::from("one.png")]);
+
+        // An open tool is shown, not opened again.
+        a.new_tab();
+        a.open_tool(case);
+        assert_eq!((a.tabs.tools(), a.tool.text().as_str()), (vec![json, case], "two"));
+        a.new_tab();
+        a.open_tool(count);
+        frame(&mut a, vec![], Modifiers::NONE);
+        *a.tool.text() = "three".into();
+        a.go("library");
+        key(&mut a, Key::Tab, ctrl);
+        assert_eq!((a.page.as_str(), a.selected), ("tool", json));
+
+        // Drag the first tab to the end.
+        let top = if small { 45. } else { 81. } + 14.;
+        let left = if small { 150. } else { 240. };
+        let button = |pos, pressed| E::PointerButton {
+            pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE,
+        };
+        let at = pos2(left, top);
+        let end = pos2(size.x - 60., top);
+        frame(&mut a, vec![E::PointerMoved(at)], Modifiers::NONE);
+        frame(&mut a, vec![button(at, true)], Modifiers::NONE);
+        frame(&mut a, vec![E::PointerMoved(end)], Modifiers::NONE);
+        frame(&mut a, vec![button(end, false)], Modifiers::NONE);
+        assert_eq!((a.tabs.tools(), a.tabs.active()), (vec![case, count, json], 2));
+        assert_eq!(a.tool.text(), "one");
+
+        // Closing cancels the job of that tab only and shows a neighbour.
+        a.work(|cancel| {
+            while !cancel.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            (vec!["late.png".into()], "Zrušeno".into())
+        });
+        let cancel = a.cancel.clone();
+        key(&mut a, Key::W, ctrl);
+        assert!(cancel.load(SeqCst) && !a.busy && !a.cancel.load(SeqCst));
+        assert_eq!((a.selected, a.tool.text().as_str()), (count, "three"));
+        std::thread::sleep(Duration::from_millis(50));
+        a.events();
+        assert!(a.paths.is_empty() && a.notice.is_empty());
+        key(&mut a, Key::W, ctrl);
+        assert_eq!((a.tabs.tools(), a.tool.text().as_str()), (vec![case], "two"));
+        assert!(!a.tabs.visible());
+
+        // There is always room for the names or icons, and an end.
+        for i in 0..20 {
+            a.new_tab();
+            a.open_tool(i);
+            frame(&mut a, vec![], Modifiers::NONE);
+        }
+        assert_eq!(a.tabs.tools().len(), 8);
+        assert!(a.notice.contains("8 karet"));
     }
 }
 
