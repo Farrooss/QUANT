@@ -230,6 +230,13 @@ fn catalog(en: bool) -> Vec<Tool> {
         .unwrap()
         .into_iter()
         .filter(|t| !t.disabled)
+        .map(|mut t| {
+            // Windows only limits downloads.
+            if t.id == "limiter" {
+                t.sub = tr(en, "Rychlost stahování a nahrávání", "Download & upload speed").into();
+            }
+            t
+        })
         .collect()
 }
 
