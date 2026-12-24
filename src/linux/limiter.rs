@@ -422,6 +422,7 @@ impl Panel {
                 let field = DragValue::new(&mut n)
                     .range(100. / k..=10_000_000. / k)
                     .speed(0.1)
+                    .update_while_editing(false)
                     .max_decimals(3);
                 if ui.add_enabled(*on, field).changed() {
                     *kbps = (n * k).round() as u32;
@@ -439,16 +440,19 @@ impl Panel {
         ui.add_space(6.);
         if let Some(x) = &mut self.session {
             let rates = s.rates();
+            // Each change allows a new burst, so one drag counts as one.
             if x.rates != rates
+                && !ui.input(|i| i.pointer.any_down())
                 && let Some(pipe) = &mut x.input
                 && writeln!(pipe, "{} {}", rates[0], rates[1]).is_ok()
             {
                 x.rates = rates;
             }
             let name = self.chosen.as_ref().map_or("", |c| &c.name);
-            ui.label(RichText::new(name).strong().color(TEXT));
+            let name = RichText::new(name).strong().color(TEXT);
             let live = x.live.lock().unwrap();
             if live.bytes.is_none() {
+                ui.label(name);
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(t(
@@ -459,11 +463,12 @@ impl Panel {
             } else {
                 let now = live.speed.back().copied().unwrap_or_default();
                 let unit = if s.megabytes { "MB/s" } else { "Mb/s" };
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(name);
                     for d in 0..2 {
+                        ui.add_space(12.);
                         let text = format!("{} {:.2} {unit}", names[d], now[d] / 125. / k);
                         ui.colored_label(COLOURS[d], text);
-                        ui.add_space(12.);
                     }
                 });
                 Self::graph(ui, &live.speed, rates);

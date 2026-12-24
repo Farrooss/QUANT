@@ -61,8 +61,8 @@ fn rules(at: &str, dir: usize, rate: u64) -> String {
     let app = format!("add rule {at} {name} {real}meta l4proto . th {port} @ports");
     let mut text = format!("flush chain {at} {name}\n{app} counter name {name}_seen\n");
     if rate > 0 {
-        // Room for 100 ms of traffic keeps TCP from collapsing on short
-        // bursts, and one packet can be 64 KB before the card splits it.
+        // One packet can be 64 KB before the card splits it. The kernel adds
+        // a second of traffic to this, so an idle app starts with a burst.
         let burst = (rate / 10).max(70_000);
         text += &format!(
             "{app} limit rate over {rate} bytes/second burst {burst} bytes counter name {name}_dropped drop\n"
@@ -378,7 +378,7 @@ impl Rules {
     pub fn set_rates(&mut self, rates: Rates) -> Result<()> {
         let mut text = String::new();
         for (dir, at) in [&self.inet, self.upload_table()].into_iter().enumerate() {
-            // Writing a rule again also refills its burst.
+            // Writing a rule again would also allow a new burst.
             if rates[dir] != self.rates[dir] {
                 text += &rules(at, dir, rates[dir]);
             }
