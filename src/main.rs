@@ -27,6 +27,7 @@ mod sorter;
 mod sound;
 mod storage;
 mod suite;
+mod tabs;
 mod tools;
 mod updates;
 mod vision;
@@ -423,6 +424,7 @@ struct App {
     deps: std::collections::BTreeMap<&'static str, Vec<&'static str>>,
     notice: String,
     tool: tools::Form,
+    tabs: tabs::Tabs,
     rescue: rescue::Files,
     limiter: limiter::Panel,
     netcheck: quant::netcheck::Test,
@@ -529,6 +531,7 @@ impl App {
             searching: false,
             notice: String::new(),
             tool: Default::default(),
+            tabs: Default::default(),
             rescue: Default::default(),
             limiter: Default::default(),
             netcheck: Default::default(),
@@ -662,9 +665,16 @@ impl App {
                     self.trashed(total, failed, &msg)
                 }
                 "result" => {
+                    let paths: Vec<PathBuf> = serde_json::from_value(v[1].clone()).unwrap_or_default();
+                    let notice = record::message(self.p.en, v[2].as_str().unwrap_or(""));
+                    self.files.dirty = true;
+                    if v[0] != self.tabs.current() {
+                        self.tabs.finish(v[0].as_u64().unwrap_or(0), paths, notice);
+                        continue;
+                    }
                     self.busy = false;
-                    self.paths = serde_json::from_value(v[0].clone()).unwrap_or_default();
-                    self.notice = record::message(self.p.en, v[1].as_str().unwrap_or(""));
+                    self.paths = paths;
+                    self.notice = notice;
                     if self.notice.is_empty() && !self.paths.is_empty() {
                         self.success(layout::tr(self.p.en, "Hotovo", "Done"))
                     }
@@ -674,7 +684,6 @@ impl App {
                     {
                         self.notice = record::message(self.p.en, &e);
                     }
-                    self.files.dirty = true;
                 }
                 "sources" => self.record.sources = serde_json::from_value(v).ok(),
                 "bind-side" => self.side(v),
@@ -729,7 +738,7 @@ impl eframe::App for App {
             self.suite.portal.activity(self.p.en)
         } else if self.phone.sharing() {
             self.phone.activity(self.p.en)
-        } else if self.busy || self.suite.working() {
+        } else if self.busy || self.tabs.busy() || self.suite.working() {
             layout::tr(self.p.en, "Zpracovávám…", "Processing…").into()
         } else {
             String::new()
@@ -792,6 +801,7 @@ impl eframe::App for App {
         if !self.guide.open && !self.hello {
             let capture = self.a.hub.view();
             let busy = self.busy
+                || self.tabs.busy()
                 || capture.recording
                 || capture.saving > 0
                 || self.share.active()
@@ -823,6 +833,7 @@ impl eframe::App for App {
         self.a.quit.store(true, SeqCst);
         clicker::click_stop();
         self.cancel.store(true, SeqCst);
+        self.tabs.cancel();
         capture::shutdown(&self.a.hub);
         let _ = Keys.unregister_all();
         self.persist()
