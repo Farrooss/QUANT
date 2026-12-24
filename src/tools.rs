@@ -1606,7 +1606,8 @@ impl App {
                 };
                 let (zone, resp) =
                     ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-                let glow = ui.ctx().animate_bool(
+                let glow = controls::hover(
+                    ui.ctx(),
                     resp.id.with("over"),
                     resp.hovered() || ui.input(|i| !i.raw.hovered_files.is_empty()),
                 );
@@ -1981,7 +1982,7 @@ impl App {
                 vec2(ui.available_width(), if small { 38. } else { 50. }),
                 Sense::click(),
             );
-            let over = ui.ctx().animate_bool(resp.id.with("over"), resp.hovered());
+            let over = controls::hover(ui.ctx(), resp.id.with("over"), resp.hovered());
             ui.painter().rect(
                 r,
                 8,
