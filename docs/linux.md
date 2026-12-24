@@ -5,7 +5,7 @@ engine, library and duplicate finder with the Windows application. It has its
 own native egui front-end in `src/linux_app.rs` and is a separate binary,
 `quant-linux`, so the Windows sources stay as they are.
 
-All 100 tools have a Linux implementation. Some depend on what the desktop
+All 101 tools have a Linux implementation. Some depend on what the desktop
 allows; see [Limits](#limits).
 
 ## Build
@@ -111,7 +111,7 @@ Check the setup without opening a window:
 | --- | --- |
 | `--list-tools` | List all catalog entries with their Linux support status |
 | `--run <tool> <source> [option]` | Run a tool from the shell and print result paths |
-| `--trigger <action>` | Control the running app: `record`, `replay`, `clip` or `screenshot` |
+| `--trigger <action>` | Control the running app: `record`, `replay`, `clip`, `screenshot` or `open` |
 | `--check-package` | Verify catalogs and runtime tools (exit code 2 when incomplete) |
 | `--version`, `--help` | Version / usage |
 
@@ -130,11 +130,11 @@ Global shortcuts need the input access described below. Without it, bind
 Results are saved to the output folder (`~/QUANT` by default), sorted into the
 same `Videos`, `Images`, `Audio`, … subfolders as on Windows.
 
-## Available tools (100)
+## Available tools (101)
 
 | Kind | Count | Tools |
 | --- | --- | --- |
-| File conversions and media tools | 36 | Mega Converter, Video frame, Audio volume, Rotate image, Video to GIF, Mute video, Remove background, Convert image, Compress video, Extract audio, Resize image, Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Crop image, Photo filters, Blur image, JPEG compression, Pixelate, Sharpen, Round avatar, White border, Fit, Voice Split, Reframe |
+| File conversions and media tools | 37 | Mega Converter, Video frame, Audio volume, Rotate image, Video to GIF, Mute video, Remove background, Convert image, Compress video, Extract audio, Resize image, Video speed, Frame rate, Video size, Rotate video, Video crop, Loop video, Convert to MP4, Normalize audio, Reduce noise, Mono audio, Audio speed, Bass boost, Fade in, Shorten pauses, Crop image, Photo filters, Blur image, JPEG compression, Pixelate, Sharpen, Round avatar, White border, Fit, Voice Split, Reframe, Blur area |
 | Online media | 16 | YouTube, TikTok, Twitch, Kick, Instagram, Streamable, Dailymotion and X (Twitter) → MP4 / MP3 |
 | Text and developer tools | 17 | Word count, Letter case, Clean lines, JSON formatter, Base64, URL encoding, Password maker, UUID generator, Color picker, Unix time, Data size, Percentages, Stopwatch, Countdown, Random picker, Live OCR, Live Translator |
 | Photos and colour | 7 | Color Finder, Photo palette, Image info, Color contrast, Color shades, Gradient maker, Create QR code |
@@ -180,8 +180,9 @@ them to the freedesktop trash.
   Windows; translation uses the bundled Node helper `ui/translate.cjs`.
   Images stay on the PC; only recognized text is sent to Google after consent.
   Live mode refreshes the selected region roughly every 650 ms and shows the
-  translated text in QUANT (there is no floating overlay above other windows
-  yet).
+  translated text in QUANT and as subtitles floating above other windows. The
+  subtitles let clicks through and can be switched off before going live; see
+  [Floating subtitles](#floating-subtitles).
 - **Record Voice** captures through ALSA/`cpal` with the same DSP chain as
   Windows (gain, low-cut, RNNoise noise suppression, leveler, limiter, 5-second
   auto-tune) and writes 48 kHz WAV files. No external recorder or `ffmpeg`
@@ -229,9 +230,39 @@ them to the freedesktop trash.
 - **Uninstaller** removes desktop apps through pacman, apt, dnf, zypper or
   Flatpak. It shows what the package manager would remove and asks before
   doing it; leftover user files go to the trash.
-- **Limiter** caps the download speed of one app. A helper started through
-  `pkexec` finds the app's local ports and adds an nftables table for them. The
-  table is removed when the limit is switched off or QUANT exits.
+- **Limiter** caps the download speed, the upload speed or both for one app. A
+  helper started through `pkexec` finds the app's local ports and adds nftables
+  tables for them. Uploads are limited on the network interfaces (kernel 5.16 or
+  newer; older systems use the output hook, where calls may see send errors).
+  The tables are removed when the limit is switched off, the app or QUANT exits,
+  or the helper is killed.
+- **Tray icon** uses StatusNotifierItem, which Waybar (module `tray`), KDE Plasma
+  and most panels show; GNOME needs the AppIndicator extension. A click opens the
+  window and the menu has Open, Save clip, Screenshot, Output and Quit. While a
+  panel shows the icon, closing the window leaves QUANT running with its
+  recording, clips and limiter; this can be switched off in Settings. Without
+  such a panel closing the window quits, and if the panel disappears for 10
+  seconds the window comes back. Starting QUANT again also opens the running one.
+
+### Floating subtitles
+
+| Desktop | How they are shown |
+| --- | --- |
+| Hyprland, Sway and other wlroots-style compositors, KDE Plasma and COSMIC on Wayland | a layer-shell surface on the overlay layer, above fullscreen windows |
+| X11 | a window outside the window manager's control; it is see-through when a compositor runs |
+| GNOME on Wayland | the same X11 window through XWayland, because GNOME has no layer-shell |
+| No layer-shell and no XWayland | not shown; QUANT says so and keeps the translation in its own window |
+
+- Linux cannot keep a window out of screenshots, so the subtitles go to a strip
+  outside the selected region: the bottom of the screen, else the top, else
+  right next to the region. When the region leaves no free strip, the top
+  strip is painted over before OCR and **text under the subtitles is not
+  read**, so leave some room when you select.
+- They appear on the monitor that holds the region, up to three lines, and
+  long text keeps its newest part. Arabic, Hebrew and other right-to-left
+  languages need a font that has their letters, such as Noto Sans Arabic.
+- After a monitor change they disappear until you capture the screen again.
+- The surface is called `quant-captions`, for compositor layer rules.
 
 ## Limits
 
@@ -251,8 +282,9 @@ them to the freedesktop trash.
   GNOME (Wayland). On X11 and other compositors it only shows an existing
   monitor. KDE Plasma picks the size itself. Accept its dialog with the mouse:
   Plasma 6.7 starts the display twice after the Enter key and no picture comes.
-- Limiter covers downloads only.
-- There is no tray icon and no floating translator overlay.
+- Limiter lets about one second of traffic through at full speed after a pause
+  or a change of the limit.
+- The tray menu has no "Switch size", because the Linux window has one layout.
 
 ## Linux integration
 
@@ -289,12 +321,12 @@ them to the freedesktop trash.
 | `src/main.rs` and its modules | Windows application, unchanged |
 | `src/linux_main.rs` | Entry point of `quant-linux`; an empty stub on Windows |
 | `src/linux_app.rs` | Linux egui front-end, CLI helpers and UI tests |
-| `src/linux/*.rs` | Linux tool modules included by `linux_app.rs` |
+| `src/linux/*.rs` | Linux tool modules included by `linux_app.rs`; `caption*.rs` draw the floating subtitles |
 | `packaging/linux` | Desktop entry and AppImage script |
 | `src/lib.rs` and its modules | Shared engine (`engine.rs`, `extras.rs`, `mega.rs`, `pictures.rs`, `split.rs`, `workshop.rs`, `system.rs`) |
 | `src/system.rs` | Platform modules: Windows Registry/Shell APIs, Linux freedesktop implementations |
 | `build.rs` | C++/WinRT capture and Windows libraries are compiled only on Windows |
-| `Cargo.toml` | Windows-only dependencies moved to `target.'cfg(windows)'`; Linux windowing/portal features enabled; non-Windows `cpal`/`libc` for audio capture and filesystem stats, `zbus` for the desktop screenshot portal; shared `rcgen` for the mobile bridge |
+| `Cargo.toml` | Windows-only dependencies moved to `target.'cfg(windows)'`; Linux windowing/portal features enabled; non-Windows `cpal`/`libc` for audio capture and filesystem stats, `zbus` for the desktop screenshot portal, `ksni` for the tray icon, `cosmic-text` for the floating subtitles; shared `rcgen` for the mobile bridge |
 
 The Windows application keeps its original module tree, commands and behavior:
 `cargo check --all-targets`, `sestavit.ps1` and the existing Windows tests

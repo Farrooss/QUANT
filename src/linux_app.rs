@@ -31,6 +31,8 @@ use std::{
 mod apps;
 #[path = "linux/audio.rs"]
 mod audio;
+#[path = "linux/caption.rs"]
+mod caption;
 #[path = "linux/clicker.rs"]
 mod clicker;
 #[path = "linux/colour.rs"]
@@ -73,6 +75,8 @@ mod screen;
 mod share;
 #[path = "linux/sorter.rs"]
 mod sorter;
+#[path = "linux/tray.rs"]
+mod tray;
 #[path = "linux/vibrance.rs"]
 mod vibrance;
 #[path = "linux/vision.rs"]
@@ -156,6 +160,9 @@ struct Prefs {
     colour: colour::Settings,
     limiter: limiter::Settings,
     screen: screen::Settings,
+    /// Closing the window keeps QUANT in the tray.
+    tray: bool,
+    tray_told: bool,
 }
 
 /// Czech and Slovak systems start in Czech, all others in English.
@@ -182,6 +189,8 @@ impl Default for Prefs {
             colour: colour::Settings::default(),
             limiter: limiter::Settings::default(),
             screen: screen::Settings::default(),
+            tray: true,
+            tray_told: false,
         }
     }
 }
@@ -243,6 +252,13 @@ fn catalog(en: bool) -> Vec<Tool> {
         .unwrap()
         .into_iter()
         .filter(|t| !t.disabled)
+        .map(|mut t| {
+            // Windows only limits downloads.
+            if t.id == "limiter" {
+                t.sub = tr(en, "Rychlost stahování a nahrávání", "Download & upload speed").into();
+            }
+            t
+        })
         .collect()
 }
 
@@ -637,6 +653,7 @@ struct FormState {
     copied: Option<Instant>,
     photo: Option<PhotoState>,
     preview_frame: Option<TextureHandle>,
+    blur: quant::blur::Picker,
 }
 
 struct PhotoState {
@@ -912,6 +929,7 @@ struct LinuxApp {
     limiter: limiter::Panel,
     netcheck: quant::netcheck::Test,
     hub: screen::Hub,
+    tray: tray::Tray,
     shot: screen::Shot,
 }
 
@@ -928,6 +946,7 @@ impl LinuxApp {
         let deps = engine::dependencies();
         let hub = screen::Hub::new(ctx, &p.screen, &p.folder, p.en);
         guard::recover();
+        let tray = tray::Tray::new(p.en, &p.folder, hub.orders());
         let mut colour = colour::Panel::default();
         colour.restore(&p.colour);
         Self {
@@ -969,6 +988,7 @@ impl LinuxApp {
             limiter: limiter::Panel::default(),
             netcheck: Default::default(),
             hub,
+            tray,
             shot: screen::Shot::default(),
         }
     }
@@ -1852,6 +1872,7 @@ impl LinuxApp {
             }
             self.form.files = dropped;
             self.form.preview_frame = None;
+            self.form.blur = Default::default();
             self.paths.clear();
             self.notice.clear();
         }
@@ -1881,6 +1902,7 @@ impl LinuxApp {
                 {
                     self.form.files.clear();
                     self.form.preview_frame = None;
+                    self.form.blur = Default::default();
                     self.paths.clear();
                     self.notice.clear();
                 }
@@ -1930,6 +1952,14 @@ impl LinuxApp {
             .get(&t.id)
             .cloned()
             .unwrap_or_else(|| t.opt.clone().unwrap_or_default());
+        let before = option.clone();
+        if t.id == "vblur"
+            && let Some(first) = self.form.files.first()
+            && self.form.blur.ui(ui, first, &option, en, ACCENT)
+        {
+            self.paths.clear();
+            self.notice.clear();
+        }
         if t.id == "paper" {
             let ext = self.form.files.first().and_then(|p| p.extension());
             let ext = ext.unwrap_or_default().to_string_lossy().to_lowercase();
@@ -2009,7 +2039,13 @@ impl LinuxApp {
         self.p.options.insert(t.id.clone(), option.clone());
         Self::hint(ui, t);
         ui.add_space(10.);
-        let ready = !self.busy && !self.form.files.is_empty();
+        // Nothing to cover would save a copy that still shows everything.
+        let covers = (t.id == "vblur").then(|| self.form.blur.option(&option));
+        if covers.is_some() && option != before {
+            self.paths.clear();
+            self.notice.clear();
+        }
+        let ready = !self.busy && !self.form.files.is_empty() && covers != Some(None);
         let action = t.action.as_deref().unwrap_or(tr(en, "Převést", "Convert"));
         if ui.horizontal(|ui| ui
             .add_enabled(ready, Button::new(RichText::new(action).color(BG).family(bold_family())).fill(ACCENT))).inner
@@ -2023,6 +2059,8 @@ impl LinuxApp {
                 .collect();
             let option = if t.id == "mega" {
                 format!("{}:{}", option, self.form.quality)
+            } else if let Some(Some(areas)) = covers {
+                areas
             } else {
                 option.clone()
             };
@@ -2041,6 +2079,7 @@ impl LinuxApp {
         if !files.is_empty() {
             self.form.files = files;
             self.form.preview_frame = None;
+            self.form.blur = Default::default();
             self.paths.clear();
             self.notice.clear();
         }
@@ -2922,6 +2961,26 @@ impl LinuxApp {
             }
         });
         ui.add_space(12.);
+        ui.label(RichText::new(tr(en, "Ikona v liště", "Tray icon")).strong());
+        ui.checkbox(
+            &mut self.p.tray,
+            tr(
+                en,
+                "Po zavření okna běžet dál v liště",
+                "Keep running in the tray when the window closes",
+            ),
+        );
+        if !self.tray.shown() {
+            ui.colored_label(
+                MUTED,
+                tr(
+                    en,
+                    "Lišta ikony nezobrazuje. Křížek aplikaci ukončí.",
+                    "No panel shows tray icons. Closing the window quits the app.",
+                ),
+            );
+        }
+        ui.add_space(12.);
         ui.label(RichText::new(tr(en, "Výstupní složka", "Output folder")).strong());
         ui.horizontal(|ui| {
             ui.add(
@@ -3324,7 +3383,8 @@ fn studio_ui(ui: &mut Ui, id: &str, f: &mut FormState, en: bool) {
 }
 
 impl LinuxApp {
-    fn paint(&mut self, ctx: &Context) {
+    /// Everything that goes on whether the window is open or not.
+    fn poll(&mut self, ctx: &Context) {
         self.poll_messages();
         self.share.poll(ctx);
         self.connect.poll(ctx, self.p.en);
@@ -3334,6 +3394,39 @@ impl LinuxApp {
         self.disk.poll(self.p.en);
         self.hub
             .sync(ctx, &self.p.screen, &self.p.folder, self.p.en);
+        self.tray.sync(self.p.en, &self.p.folder);
+    }
+
+    /// Tools that stop when their page is not shown.
+    fn idle(&mut self) {
+        self.phone.idle();
+        self.connect.idle();
+        self.narration.idle();
+        self.vision.idle();
+        self.audio.idle();
+    }
+
+    /// Close to the tray like on Windows. Recording, clips, the limiter and
+    /// running jobs continue.
+    fn hide(&mut self) {
+        self.netcheck.stop();
+        self.idle();
+        if !self.p.tray_told {
+            self.p.tray_told = true;
+            screen::notify(
+                "QUANT",
+                tr(
+                    self.p.en,
+                    "QUANT běží dál v liště. Ukončíš ho v nabídce jeho ikony.",
+                    "QUANT keeps running in the tray. Quit it from its icon's menu.",
+                ),
+            );
+        }
+        eframe::tray::hide();
+    }
+
+    fn paint(&mut self, ctx: &Context) {
+        self.poll(ctx);
         if self.busy
             || self.dup.busy
             || self.share.active()
@@ -3364,13 +3457,11 @@ impl LinuxApp {
             .show(ctx, |ui| match self.page {
                 Page::Tools => self.tool_screen(ui),
                 Page::Library => self.library_ui(ui),
-                Page::Settings => self.settings_ui(ui),
+                Page::Settings => {
+                    ScrollArea::vertical().show(ui, |ui| self.settings_ui(ui));
+                }
             });
-        self.phone.idle();
-        self.connect.idle();
-        self.narration.idle();
-        self.vision.idle();
-        self.audio.idle();
+        self.idle();
     }
 
     fn persist(&mut self) {
@@ -3387,6 +3478,15 @@ impl LinuxApp {
 impl eframe::App for LinuxApp {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.paint(ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && self.p.tray && self.tray.shown() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.hide();
+        }
+        self.persist();
+    }
+
+    fn background(&mut self, ctx: &Context) {
+        self.poll(ctx);
         self.persist();
     }
 
@@ -3410,7 +3510,7 @@ fn print_help() {
            --list-tools           List catalog tools and Linux support status\n\
            --run <tool> <source> [option]\n\
                                   Run a tool without opening the window\n\
-           --trigger <action>     Control the running app: record, replay, clip, screenshot\n\
+           --trigger <action>     Control the running app: record, replay, clip, screenshot, open\n\
            --check-package        Verify catalog and runtime tools, exit 2 when incomplete\n\
            --version              Print the version\n\
            --help                 Show this help\n\
@@ -3616,6 +3716,10 @@ pub fn run() -> eframe::Result {
             _ => {}
         }
     }
+    // It may only be in the tray, and two of them would fight over shortcuts.
+    if screen::open_running() {
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("QUANT")
@@ -3624,6 +3728,9 @@ pub fn run() -> eframe::Result {
             .with_min_inner_size([720., 460.])
             .with_icon(logo()),
         multisampling: 0,
+        // On Wayland a buffer swap waits until the window is on screen, which
+        // would freeze the app, and its tray menu, on another workspace.
+        vsync: std::env::var_os("WAYLAND_DISPLAY").is_none(),
         ..Default::default()
     };
     eframe::run_native(
@@ -3642,7 +3749,7 @@ mod tests {
         let en = catalog(true);
         let cs = catalog(false);
         assert_eq!(en.len(), cs.len());
-        assert_eq!(cs.len(), 101);
+        assert_eq!(cs.len(), 102);
         let icons: HashMap<String, String> =
             serde_json::from_str(include_str!("../ui/icons.json")).unwrap();
         for t in &en {
@@ -3877,11 +3984,76 @@ mod tests {
     }
 
     #[test]
+    fn blur_area_needs_an_area_before_it_starts() {
+        let ctx = Context::default();
+        let mut app = LinuxApp::create(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("QUANT Recording 1.mp4");
+        let made = engine::hidden(Command::new(engine::tool("ffmpeg.exe")))
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=1"])
+            .args(["-c:v", "libx264"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        app.p.folder = dir.path().join("QUANT");
+        app.p.en = true;
+        app.last = app.p.clone();
+        app.reload_catalog();
+        app.select_tool(app.items.iter().position(|t| t.id == "vblur").unwrap());
+        app.form.files = vec![clip.clone()];
+        click_label(&ctx, &mut app, "Save covered copy", 200.);
+        assert!(!app.busy, "an uncovered copy must not be saved");
+        // The preview comes from FFmpeg in the background.
+        let raw = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0., 0.), vec2(1040., 720.))),
+            events,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let hint = loop {
+            assert!(start.elapsed() < Duration::from_secs(20), "no preview");
+            let out = ctx.run(raw(vec![]), |ctx| app.paint(ctx));
+            let hint = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::epaint::Shape::Text(t) if t.galley.text().starts_with("Drag over") => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            });
+            if let Some(p) = hint {
+                break p;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let from = hint - vec2(60., 100.);
+        for event in [
+            egui::Event::PointerMoved(from),
+            press(from, true),
+            egui::Event::PointerMoved(from + vec2(60., 40.)),
+            press(from + vec2(60., 40.), false),
+        ] {
+            let _ = ctx.run(raw(vec![event]), |ctx| app.paint(ctx));
+        }
+        assert!(app.form.blur.option("blur").is_some());
+        // Another file starts without the old areas.
+        app.form.files = vec![dir.path().join("other.mp4")];
+        let _ = ctx.run(raw(vec![]), |ctx| app.paint(ctx));
+        assert!(app.form.blur.option("blur").is_none());
+        assert_eq!(app.p.options["vblur"], "blur", "areas must not reach the preferences");
+    }
+
+    #[test]
     fn every_catalog_tool_is_available() {
         let en = catalog(true);
         let missing: Vec<_> = en.iter().filter(|t| !supported(t)).map(|t| &t.id).collect();
         assert!(missing.is_empty(), "{missing:?}");
-        assert_eq!(en.len(), 101);
+        assert_eq!(en.len(), 102);
     }
 
     #[test]

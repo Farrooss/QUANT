@@ -73,7 +73,7 @@ fn screens() {
     for en in [false, true] {
         a.p.en = en;
         a.items = catalog(en);
-        assert_eq!(a.items.len(), 101);
+        assert_eq!(a.items.len(), 102);
         for id in ["island", "portal", "deck", "pulse", "pocket"] {
             assert!(!a.items.iter().any(|t| t["id"] == id));
         }
@@ -272,6 +272,7 @@ fn preview() {
             ("fit", 0),
             ("voicesplit", 0),
             ("reframe", 0),
+            ("vblur", 0),
             ("duplicate", 0),
             ("restore", 0),
             ("limiter", 0),
@@ -350,7 +351,7 @@ fn preview() {
                     | "narration"
                     | "instagramvideo"
                     | "instagramaudio"
-                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun" | "paper"
+                    | "fit" | "voicesplit" | "reframe" | "vblur" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun" | "paper"
                     | "wifimic"
                     | "wificam"
                     | "touchpad"
@@ -432,6 +433,7 @@ fn preview() {
                 "screenshot" => 98,
                 "netcheck" | "netrun" => 99,
                 "paper" => 100,
+                "vblur" => 101,
                 "wifimic" => 73,
                 "wificam" => 74,
                 "touchpad" => 75,
