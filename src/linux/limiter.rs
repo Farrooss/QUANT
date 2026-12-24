@@ -762,7 +762,7 @@ mod tests {
         thread::sleep(Duration::from_secs(6));
         writeln!(input, "{} {}", mbit(100), mbit(5)).unwrap();
         thread::sleep(Duration::from_secs(6));
-        writeln!(input, "0 {}", mbit(25)).unwrap();
+        writeln!(input, "0 {}", mbit(5)).unwrap();
         let down = client.wait_with_output().unwrap().stdout;
         let down = String::from_utf8(down).unwrap();
         let up = String::from_utf8(server.wait_with_output().unwrap().stdout).unwrap();
@@ -777,8 +777,9 @@ mod tests {
             }
         }
         let free = mean(&down, "[RX-C]", 15..18);
-        println!("download switched off: {free:.0} Mb/s");
-        assert!(free > 200.);
+        let slow = mean(&up, "[RX-S]", 15..18);
+        println!("download switched off: {free:.0} Mb/s, upload at 5: {slow:.1}");
+        assert!(free > 200. && (3.75..6.25).contains(&slow));
         // The target is gone, which ends the helper as well.
         let said = helper.wait_with_output().unwrap().stdout;
         let said = String::from_utf8(said).unwrap();

@@ -59,7 +59,12 @@ fn rules(at: &str, dir: usize, rate: u64) -> String {
     };
     let port = ["dport", "sport"][dir];
     let app = format!("add rule {at} {name} {real}meta l4proto . th {port} @ports");
-    let mut text = format!("flush chain {at} {name}\n{app} counter name {name}_seen\n");
+    let mut text = format!("flush chain {at} {name}\n");
+    if dir == UP {
+        // Bare acknowledgements. Dropping those would slow downloads down.
+        text += &format!("add rule {at} {name} meta l4proto tcp meta length <= 128 return\n");
+    }
+    text += &format!("{app} counter name {name}_seen\n");
     if rate > 0 {
         // One packet can be 64 KB before the card splits it. The kernel adds
         // a second of traffic to this, so an idle app starts with a burst.
