@@ -28,6 +28,7 @@ mod sound;
 mod storage;
 mod suite;
 mod tabs;
+mod symbols;
 mod tools;
 mod updates;
 mod vision;
@@ -459,6 +460,8 @@ struct App {
     shot: shot::Panel,
     /// Switch between the two layouts after this frame.
     flip: bool,
+    symbols: symbols::Panel,
+    animate: Option<(Instant, Vec2, Vec2)>,
     /// Mode and scale of the size limits that Windows currently enforces.
     limits: Option<(bool, bool, f32)>,
 }
@@ -567,6 +570,8 @@ impl App {
             share: Default::default(),
             shot: Default::default(),
             flip: false,
+            symbols: Default::default(),
+            animate: None,
             limits: None,
         };
         app.page = "tools".into();
