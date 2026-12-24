@@ -175,6 +175,16 @@ pub(super) fn message(en: bool, code: &str) -> String {
             "Disk nestíhá zapisovat. Nahrávání skončilo, dokončuji už zachycenou část.",
             "The disk can't keep up. Recording stopped. Saving the part already captured.",
         ),
+        "micLost" => tr(
+            en,
+            "Mikrofon není dostupný. Nahrávám dál bez něj a zkouším ho znovu připojit.",
+            "The microphone isn't available. Recording continues without it and keeps trying to reconnect.",
+        ),
+        "soundLost" => tr(
+            en,
+            "Zvuk počítače není dostupný. Nahrávám dál bez něj a zkouším ho znovu připojit.",
+            "The computer's sound isn't available. Recording continues without it and keeps trying to reconnect.",
+        ),
         "excludeFailed" => tr(
             en,
             "Windows nedokázal skrýt QUANT v záznamu. Vyber konkrétní okno nebo vypni vynechání QUANT.",
