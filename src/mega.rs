@@ -132,7 +132,10 @@ pub fn convert(job: &Job, dir: &Path, stem: &str, cancel: &AtomicBool) -> Result
                 ]);
             }
             "jpg" | "pdf" => {
+                // JPEG has no transparency, it would turn black.
                 c.args([
+                    "-vf",
+                    "format=rgba,split[a][b];[a]lutrgb=r=255:g=255:b=255:a=255[white];[white][b]overlay=format=rgb",
                     "-c:v",
                     "mjpeg",
                     "-q:v",
@@ -314,6 +317,26 @@ mod tests {
                 fs::remove_file(file).unwrap();
             }
         }
+    }
+    #[test]
+    fn transparent_picture_gets_a_white_background() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("logo.png");
+        image::RgbaImage::from_fn(64, 64, |x, _| {
+            image::Rgba(if x < 32 { [255, 0, 0, 255] } else { [0; 4] })
+        })
+        .save(&src)
+        .unwrap();
+        let job = Job {
+            kind: "mega".into(),
+            source: src.to_string_lossy().into(),
+            option: "jpg:high".into(),
+        };
+        let file = convert(&job, d.path(), "logo", &AtomicBool::new(false)).unwrap();
+        let img = image::open(file).unwrap().to_rgb8();
+        assert!(img.get_pixel(56, 32).0.iter().all(|v| *v > 250));
+        let red = img.get_pixel(8, 32).0;
+        assert!(red[0] > 240 && red[1] < 15, "{red:?}");
     }
     #[test]
     fn format_matrix() {
