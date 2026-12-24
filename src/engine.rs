@@ -1236,8 +1236,13 @@ pub fn subfolder(name: &str) -> &'static str {
         Some("audio") => "Audio",
         Some("image") if !name.ends_with(".gif") => "Images",
         Some(_) => "Videos",
-        None if name.ends_with(".pdf") || name.ends_with(".txt") => "Documents",
-        None => "Images",
+        // The library does not list these, the converter still makes them.
+        None => match name.rsplit('.').next().unwrap_or_default() {
+            "pdf" | "txt" | "srt" | "vtt" | "ass" => "Documents",
+            "m4v" | "ts" | "flv" | "ogv" => "Videos",
+            "aiff" | "wma" | "ac3" | "caf" => "Audio",
+            _ => "Images",
+        },
     }
 }
 /// Moves QUANT media from older versions out of the root into the
@@ -1473,6 +1478,19 @@ pub fn rename_entry(folder: &Path, entry: &Entry, name: &str, cache: &Path) -> R
     Ok(target)
 }
 
+#[test]
+fn every_result_has_the_right_folder() {
+    for (folder, list) in [
+        ("Videos", "mp4 mkv mov webm avi m4v ts flv ogv gif"),
+        ("Audio", "mp3 wav flac m4a aac opus ogg aiff wma ac3 caf"),
+        ("Images", "png jpg webp bmp tiff ico avif tga ppm"),
+        ("Documents", "pdf txt srt vtt ass"),
+    ] {
+        for ext in list.split(' ') {
+            assert_eq!(subfolder(&format!("My file - QUANT.{ext}")), folder, "{ext}");
+        }
+    }
+}
 #[test]
 fn rename_preserves_files() {
     let d = tempfile::tempdir().unwrap();
