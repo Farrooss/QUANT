@@ -776,6 +776,10 @@ pub(super) fn run(
                         .copied()
                         .unwrap_or_default()
                 },
+                |mic| {
+                    let code = if mic { "micLost" } else { "soundLost" };
+                    super::report_save(&h, &Err(code.into()));
+                },
             )
             .is_err()
             {
