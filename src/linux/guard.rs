@@ -26,11 +26,14 @@ pub const ARGUMENT: &str = "--display-guard";
 pub enum Step {
     /// A program with its arguments, started without a shell.
     Run(Vec<String>),
+    /// A monitor that Virtual Display added.
+    Display(super::extra_display::Ours),
 }
 impl Step {
     fn run(&self) -> Result<()> {
         match self {
             Self::Run(argv) => run(argv),
+            Self::Display(ours) => ours.remove(),
         }
     }
 }

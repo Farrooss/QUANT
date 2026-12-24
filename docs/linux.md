@@ -88,6 +88,7 @@ names automatically.
 | `tesseract` | Live OCR and Live Translator OCR | distro package `tesseract` plus language data (e.g. `tesseract-data-eng`, `tesseract-data-ces` on Arch; `tesseract-ocr`, `tesseract-ocr-eng`, `tesseract-ocr-ces` on Debian/Ubuntu), or `tools/tesseract` |
 | `pactl`, `parec`, `pacat` | App mixer, Microphone, AI Voice Changer, Virtual Microphone, Wi-Fi Speaker | `pulseaudio-utils` (Debian/Ubuntu, Fedora) or `libpulse` (Arch); works with PipeWire and PulseAudio |
 | `gpu-screen-recorder` | Recording and Clipping, Virtual Display on Wayland | distro package, AUR or its upstream build. X11 sessions fall back to `ffmpeg` |
+| `gst-launch-1.0`, `gst-inspect-1.0` | A new monitor in Virtual Display on KDE Plasma and GNOME | `gstreamer1.0-tools`, `gstreamer1.0-plugins-good`, `gstreamer1.0-pipewire` (Debian/Ubuntu), `gst-plugins-good`, `gst-plugin-pipewire` (Arch) or `gstreamer1-plugins-good`, `pipewire-gstreamer` (Fedora) |
 | `grim` | Screenshot fallback without a working portal | distro package (wlroots compositors) |
 | `curl` | Internet speed, Voice Split model download | `curl` |
 | `nft`, `pkexec` | Limiter | `nftables` and `polkit` |
@@ -204,6 +205,11 @@ them to the freedesktop trash.
   removed when the tool stops.
 - **Virtual Microphone**, **Remote Touchpad**, **Virtual Display** and **Wi-Fi
   Speaker** use the same HTTPS bridge as Virtual Camera.
+- **Virtual Display** shows an existing monitor or adds a new one, which works
+  like any other monitor of the desktop. Hyprland and sway add it directly and
+  its pictures come through `wlr-screencopy`. KDE Plasma and GNOME add it
+  through the ScreenCast portal and ask first. The new monitor is removed when
+  the tool stops, and also when QUANT exits, crashes or is killed.
 - **Auto clicker** picks its points on a screenshot. Esc or F6 stops it, and it
   does not start when it cannot read a keyboard to see those keys.
 - **Display colour** sets gamma ramps through RandR on X11 and
@@ -219,7 +225,10 @@ them to the freedesktop trash.
 
 - Display colour does not work on GNOME and KDE Wayland sessions, which do not
   let apps set a gamma ramp. Digital vibrance is not available.
-- Virtual Display mirrors an existing monitor; it does not add a new one.
+- Virtual Display adds a new monitor only on Hyprland, sway, KDE Plasma and
+  GNOME (Wayland). On X11 and other compositors it only shows an existing
+  monitor. KDE Plasma picks the size itself. Accept its dialog with the mouse:
+  Plasma 6.7 starts the display twice after the Enter key and no picture comes.
 - Limiter covers downloads only.
 - There is no tray icon and no floating translator overlay.
 

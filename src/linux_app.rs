@@ -41,6 +41,10 @@ mod connect;
 mod desktop;
 #[path = "linux/disk.rs"]
 mod disk;
+#[path = "linux/extra_display.rs"]
+mod extra_display;
+#[path = "linux/grab.rs"]
+mod grab;
 #[path = "linux/guard.rs"]
 mod guard;
 #[path = "linux/input.rs"]
@@ -3376,6 +3380,7 @@ impl eframe::App for LinuxApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.hub.quit();
+        extra_display::close();
         guard::finish();
     }
 }
