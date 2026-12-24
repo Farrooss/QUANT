@@ -187,7 +187,7 @@ fn transform(id: &str, s: &str, m: &str, n: f64, en: bool) -> Option<String> {
         }
         "b64" => {
             if m == "Decode" {
-                String::from_utf8(STANDARD.decode(s.trim()).ok()?).ok()?
+                String::from_utf8(STANDARD.decode(s.split_whitespace().collect::<String>()).ok()?).ok()?
             } else {
                 STANDARD.encode(s.as_bytes())
             }
@@ -218,6 +218,7 @@ fn transform(id: &str, s: &str, m: &str, n: f64, en: bool) -> Option<String> {
             .join("\n"),
         "color" => format_color(rgb(s)?),
         "epoch" => {
+            let s = s.trim();
             let d = if let Ok(z) = s.parse::<i64>() {
                 chrono::DateTime::from_timestamp_millis(if s.trim_start_matches('-').len() > 10 {
                     z
@@ -2078,6 +2079,12 @@ mod tests {
                 .contains("1000 KB")
         );
         assert!(transform("b64", "??", "Decode", 0., true).is_none());
+        // Mail and certificates wrap Base64, and copied text often ends with a new line.
+        assert_eq!(transform("b64", " aGVs\r\nbG8=\n", "Decode", 0., true).unwrap(), "hello");
+        assert_eq!(
+            transform("epoch", " 1700000000\n", "", 0., true),
+            transform("epoch", "1700000000", "", 0., true)
+        );
         assert!(transform("json", "{\"a\":1,}", "Pretty", 0., true).is_none());
     }
 }
