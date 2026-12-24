@@ -276,6 +276,60 @@ fn combo(ui: &mut Ui, label: &str, v: &mut String, choices: &str) {
     }
     choose(ui, "mega-format", label, v, &values)
 }
+fn extension(file: &Path) -> String {
+    file.extension().unwrap_or_default().to_string_lossy().to_lowercase()
+}
+/// What the converter offers for one kind of file.
+fn formats(ext: &str) -> &'static str {
+    let has = |s: &str| s.split_whitespace().any(|x| x == ext);
+    if has("png jpg jpeg webp bmp tiff tif ico avif tga ppm pgm pbm jfif jpe apng") {
+        "png jpg webp bmp tiff ico avif tga ppm pdf"
+    } else if has("mp3 wav flac m4a aac opus ogg aiff aif wma ac3 caf mp2 oga amr ape alac mka") {
+        "mp3 wav flac m4a aac opus ogg aiff wma ac3 caf"
+    } else if has("srt vtt ass ssa") {
+        "srt vtt ass"
+    } else {
+        "mp4 mkv mov webm avi m4v ts flv ogv gif mp3 wav flac m4a aac opus ogg aiff wma ac3 caf png jpg webp bmp tiff ico avif tga ppm pdf srt vtt ass"
+    }
+}
+/// Formats every selected file can be converted to. Empty when there is none.
+fn shared_formats(files: &[PathBuf]) -> String {
+    let first = files.first().map(|p| extension(p)).unwrap_or_default();
+    formats(&first)
+        .split(' ')
+        .filter(|f| files.iter().all(|p| formats(&extension(p)).split(' ').any(|x| x == *f)))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+/// Document actions that work for every selected file.
+fn shared_actions(files: &[PathBuf], en: bool) -> Vec<(String, String)> {
+    let options = |p: &PathBuf| quant::document::options(&extension(p), en);
+    let mut list = quant::document::options(&files.first().map(|p| extension(p)).unwrap_or_default(), en);
+    list.retain(|o| files.iter().all(|p| options(p).contains(o)));
+    list
+}
+/// Runs every file. With more of them, each error says which file it belongs to.
+fn batch(
+    sources: Vec<String>,
+    cancel: &AtomicBool,
+    mut run: impl FnMut(String) -> Result<Vec<PathBuf>>,
+) -> (Vec<PathBuf>, String) {
+    let many = sources.len() > 1;
+    let mut paths = vec![];
+    let mut errors = vec![];
+    for source in sources {
+        if cancel.load(SeqCst) {
+            break;
+        }
+        let name = Path::new(&source).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        match run(source) {
+            Ok(files) => paths.extend(files),
+            Err(e) if many => errors.push(format!("{name}: {e}")),
+            Err(e) => errors.push(e),
+        }
+    }
+    (paths, errors.join("; "))
+}
 fn output_text(ui: &mut Ui, s: &str) {
     if s.is_empty() {
         return;
@@ -1798,36 +1852,26 @@ impl App {
         }
         let original_option = option.clone();
         let original_quality = f.quality.clone();
-        if id == "paper" {
-            let ext = f.files.first().and_then(|p| p.extension()).unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-            let options = quant::document::options(&ext, en);
+        let actions = if id == "paper" { shared_actions(&f.files, en) } else { vec![] };
+        let fmts = if id == "mega" { shared_formats(&f.files) } else { String::new() };
+        let mixed = multi && actions.is_empty() && fmts.is_empty();
+        if mixed {
+            ui.colored_label(
+                RED,
+                tr(
+                    en,
+                    "Tyhle soubory nemají společnou akci. Vyber každý druh zvlášť.",
+                    "These files have no action in common. Select each kind separately.",
+                ),
+            );
+        } else if id == "paper" {
+            let options = actions;
             if !options.iter().any(|(key, _)| key == option) {
                 *option = options[0].0.clone();
             }
             choose(ui, "paper", tr(en, "Akce", "Action"), option, &options);
         } else if multi {
-            let ext = f
-                .files
-                .first()
-                .and_then(|p| p.extension())
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_lowercase();
-            let has = |s: &str| s.split_whitespace().any(|x| x == ext);
-            let fmts = if has(
-                "png jpg jpeg webp bmp tiff tif ico avif tga ppm pgm pbm jfif jpe apng",
-            ) {
-                "png jpg webp bmp tiff ico avif tga ppm pdf"
-            } else if has(
-                "mp3 wav flac m4a aac opus ogg aiff aif wma ac3 caf mp2 oga amr ape alac mka",
-            ) {
-                "mp3 wav flac m4a aac opus ogg aiff wma ac3 caf"
-            } else if has("srt vtt ass ssa") {
-                "srt vtt ass"
-            } else {
-                "mp4 mkv mov webm avi m4v ts flv ogv gif mp3 wav flac m4a aac opus ogg aiff wma ac3 caf png jpg webp bmp tiff ico avif tga ppm pdf srt vtt ass"
-            };
-            combo(ui, tr(en, "Formát", "Format"), option, fmts);
+            combo(ui, tr(en, "Formát", "Format"), option, &fmts);
             if f.quality.is_empty() {
                 f.quality = "normal".into()
             }
@@ -1901,6 +1945,7 @@ impl App {
             .add_enabled_ui(
                 !self.busy
                     && !invalid
+                    && !mixed
                     && if file {
                         !f.files.is_empty()
                     } else {
@@ -1931,21 +1976,13 @@ impl App {
             };
             let output = self.p.folder.clone();
             self.work(move |cancel| {
-                let mut paths = vec![];
-                let mut error = String::new();
-                for source in sources {
+                batch(sources, cancel, |source| {
                     if kind == "voicesplit" {
-                        return match quant::workshop::separate(
+                        return quant::workshop::separate(
                             Path::new(&source), &output, &dir().join("Models"), option == "three", cancel,
-                        ) {
-                            Ok(files)=>(files,String::new()),
-                            Err(e)=>(vec![],e),
-                        };
+                        );
                     }
-                    if cancel.load(SeqCst) {
-                        break;
-                    }
-                    match engine::process_many(
+                    engine::process_many(
                         engine::Job {
                             kind: kind.clone(),
                             option: option.clone(),
@@ -1953,17 +1990,18 @@ impl App {
                         },
                         &output,
                         cancel,
-                    ) {
-                        Ok(p) => paths.extend(p),
-                        Err(e) if e == "fit-limit" => error = tr(
-                            en,
-                            "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.",
-                            "This video needs a higher size limit. Increase the MB value.",
-                        ).into(),
-                        Err(e) => error = quant::document::explain(en, &e).map_or(e, Into::into),
-                    }
-                }
-                (paths, error)
+                    )
+                    .map_err(|e| {
+                        if e == "fit-limit" {
+                            return tr(
+                                en,
+                                "Na tak dlouhé video je limit příliš nízký. Zvyš počet MB.",
+                                "This video needs a higher size limit. Increase the MB value.",
+                            ).into();
+                        }
+                        quant::document::explain(en, &e).map_or_else(|| record::message(en, &e), Into::into)
+                    })
+                })
             });
         }
         if !self.paths.is_empty() {
@@ -2025,6 +2063,38 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixed_files_offer_only_what_works_for_all() {
+        let files = |s: &str| s.split(' ').map(PathBuf::from).collect::<Vec<_>>();
+        let actions = |s| {
+            let list = shared_actions(&files(s), true);
+            list.into_iter().map(|(key, _)| key).collect::<Vec<_>>()
+        };
+        assert_eq!(actions("a.pdf b.PDF"), ["pdf-png", "ocr-pdf", "compress-pdf"]);
+        assert_eq!(actions("a.docx b.png"), ["to-pdf"]);
+        assert!(actions("a.pdf b.docx").is_empty());
+        assert!(!shared_actions(&[], true).is_empty());
+        assert!(shared_formats(&files("a.png b.JPG")).starts_with("png jpg webp"));
+        assert_eq!(shared_formats(&files("a.mp4 b.mp3")), shared_formats(&files("b.mp3")));
+        assert_eq!(shared_formats(&files("b.mp3 a.mp4")), shared_formats(&files("b.mp3")));
+        assert_eq!(shared_formats(&files("a.png b.mp3")), "");
+        assert!(shared_formats(&[]).starts_with("mp4"));
+    }
+    #[test]
+    fn a_batch_names_every_file_that_failed() {
+        let run = |s: String| match s.as_str() {
+            "ok.png" => Ok(vec![PathBuf::from("done.png")]),
+            _ => Err("bad".to_owned()),
+        };
+        let list = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let cancel = AtomicBool::new(false);
+        let (paths, error) = batch(list("a.png ok.png b.png"), &cancel, run);
+        assert_eq!(paths, [PathBuf::from("done.png")]);
+        assert_eq!(error, "a.png: bad; b.png: bad");
+        assert_eq!(batch(list("a.png"), &cancel, run).1, "bad");
+        cancel.store(true, SeqCst);
+        assert_eq!(batch(list("a.png"), &cancel, run), (vec![], String::new()));
+    }
     #[test]
     fn transforms() {
         for (id, s, m, n, out) in [
