@@ -159,8 +159,7 @@ impl Preview {
             trim: false,
         };
         if e.kind == "image" {
-            let img = image::open(&e.path)
-                .map_err(err)?
+            let img = engine::open_picture(&e.path)?
                 .thumbnail(1500, 1000)
                 .into_rgba8();
             view.image = Some(a.ctx.load_texture(
