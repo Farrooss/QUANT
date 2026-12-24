@@ -37,11 +37,19 @@ pub fn tr(en: bool, c: &'static str, e: &'static str) -> &'static str {
 fn roomy(width: f32, tight: f32, full: f32) -> f32 {
     remap_clamp(width, 760.0..=980.0, tight..=full)
 }
+fn windows_font(file: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os("WINDIR").unwrap_or("C:/Windows".into())).join("Fonts").join(file)
+}
 pub fn theme(ctx: &Context) -> HashMap<String, TextureHandle> {
     // QUANT has only a dark look. Without this egui follows Windows and replaces
     // the style below with its own light one, under the same white labels.
     ctx.set_theme(eframe::egui::Theme::Dark);
     let mut fonts = FontDefinitions::default();
+    // The last resort, for the symbol library.
+    if let Ok(bytes) = fs::read(windows_font("seguisym.ttf")) {
+        fonts.font_data.insert("symbols".into(), FontData::from_owned(bytes).into());
+        fonts.families.get_mut(&FontFamily::Proportional).unwrap().push("symbols".into());
+    }
     let mut style = Style::default();
     for (family, name, path) in [
         (FontFamily::Proportional, "regular", "segoeui.ttf"),
@@ -52,11 +60,7 @@ pub fn theme(ctx: &Context) -> HashMap<String, TextureHandle> {
             "segoeuib.ttf",
         ),
     ] {
-        let data = fs::read(
-            PathBuf::from(std::env::var_os("WINDIR").unwrap_or("C:/Windows".into()))
-                .join("Fonts")
-                .join(path),
-        );
+        let data = fs::read(windows_font(path));
         let mut names = fonts.families[&FontFamily::Proportional].clone();
         if let Ok(bytes) = data {
             fonts.font_data.insert(

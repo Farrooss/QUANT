@@ -48,9 +48,9 @@ pub fn active() -> bool {
 }
 
 /// Shows the cover on every monitor. The call returns when the window is up.
-pub fn show(_en: bool) -> Result<()> {
+pub fn show() -> Result<()> {
     if ACTIVE.swap(true, SeqCst) {
-        return Err("active".into());
+        return Ok(());
     }
     STOP.store(false, SeqCst);
     let (tx, rx) = mpsc::channel();
@@ -189,6 +189,55 @@ fn paint(hwnd: HWND) {
     }
 }
 
+/// Brightness of everything a capture of the main monitor gets.
+#[cfg(test)]
+fn captured() -> u64 {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    unsafe {
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let screen = GetDC(std::ptr::null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(dc, bitmap as _);
+        BitBlt(dc, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+        let mut sum = 0;
+        for y in (0..h).step_by(20) {
+            for x in (0..w).step_by(20) {
+                let c = GetPixel(dc, x, y);
+                sum += u64::from(c & 255) + u64::from(c >> 8 & 255) + u64::from(c >> 16 & 255);
+            }
+        }
+        SelectObject(dc, old);
+        DeleteObject(bitmap as _);
+        DeleteDC(dc);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        sum
+    }
+}
+#[test]
+#[ignore = "Covers the real screen for captures for a few seconds"]
+fn captures_get_black_and_clicks_pass_through() {
+    use windows_sys::Win32::Foundation::POINT;
+    let at = POINT { x: 300, y: 300 };
+    let under = unsafe { WindowFromPoint(at) };
+    let before = captured();
+    assert!(before > 0);
+    show().unwrap();
+    thread::sleep(Duration::from_millis(500));
+    let covered = captured();
+    let hit = unsafe { WindowFromPoint(at) };
+    // Long enough for a recorder started next to the test.
+    thread::sleep(Duration::from_secs(5));
+    hide();
+    while active() {
+        thread::sleep(Duration::from_millis(20));
+    }
+    thread::sleep(Duration::from_millis(300));
+    println!("before {before}, covered {covered}, after {}", captured());
+    assert_eq!(covered, 0);
+    assert_eq!(hit, under);
+    assert!(captured() > before / 4);
+}
 #[test]
 fn text_is_null_terminated_for_windows() {
     assert_eq!(wide("Ab"), vec![65, 98, 0]);

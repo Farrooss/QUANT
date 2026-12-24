@@ -259,7 +259,7 @@ fn tray(a: &AppHandle, en: bool) -> Result<tray_icon::TrayIcon> {
         "cover" => {
             if cover::active() {
                 cover::hide();
-            } else if let Err(e) = cover::show(en) {
+            } else if let Err(e) = cover::show() {
                 let _ = app.emit("capture-warning", e);
                 app.visible(true);
             }
@@ -480,7 +480,6 @@ struct App {
     flip: bool,
     symbols: symbols::Panel,
     cover: cover::Panel,
-    animate: Option<(Instant, Vec2, Vec2)>,
     /// Mode and scale of the size limits that Windows currently enforces.
     limits: Option<(bool, bool, f32)>,
 }
@@ -591,7 +590,6 @@ impl App {
             flip: false,
             symbols: Default::default(),
             cover: Default::default(),
-            animate: None,
             limits: None,
         };
         app.page = "tools".into();

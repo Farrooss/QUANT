@@ -2,21 +2,14 @@
 use eframe::egui::*;
 use std::time::{Duration, Instant};
 
+#[derive(Default)]
 pub struct Panel {
     pub query: String,
     /// 0 shows every group, 1 and up show one group.
     pub group: usize,
     copied: Option<(String, Instant)>,
-}
-
-impl Default for Panel {
-    fn default() -> Self {
-        Self {
-            query: String::new(),
-            group: 0,
-            copied: None,
-        }
-    }
+    /// Symbols of each group that the loaded fonts can draw, each only once.
+    drawable: Vec<Vec<&'static str>>,
 }
 
 pub struct Group {
@@ -25,8 +18,7 @@ pub struct Group {
     pub symbols: &'static [&'static str],
 }
 
-/// The groups of the library. Every symbol has a glyph in Segoe UI or in the
-/// fonts that egui loads itself.
+/// The groups of the library. Symbols without a glyph on this computer are left out.
 pub const GROUPS: &[Group] = &[
     Group {
         en: "Arrows",
@@ -164,18 +156,24 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
+fn drawable(ctx: &Context) -> Vec<Vec<&'static str>> {
+    let font = FontId::proportional(17.);
+    let mut seen = std::collections::HashSet::new();
+    let mut keep = |s: &&'static str| seen.insert(*s) && ctx.fonts(|f| f.has_glyphs(&font, s));
+    let groups = GROUPS.iter();
+    groups.map(|g| g.symbols.iter().copied().filter(&mut keep).collect()).collect()
+}
+
+/// Finds a pasted symbol, or a whole group by its name.
 fn shown(p: &Panel) -> Vec<&'static str> {
-    let query = p.query.trim();
+    let query = p.query.trim().to_lowercase();
     let mut out = Vec::new();
-    for (i, g) in GROUPS.iter().enumerate() {
+    for (i, (g, symbols)) in GROUPS.iter().zip(&p.drawable).enumerate() {
         if query.is_empty() && p.group != 0 && p.group != i + 1 {
             continue;
         }
-        for &s in g.symbols {
-            if query.is_empty() || s.contains(query) {
-                out.push(s);
-            }
-        }
+        let named = [g.en, g.cs].iter().any(|n| n.to_lowercase().contains(&query));
+        out.extend(symbols.iter().filter(|s| named || s.to_lowercase().contains(&query)));
     }
     out
 }
@@ -183,6 +181,9 @@ fn shown(p: &Panel) -> Vec<&'static str> {
 pub fn ui(ui: &mut Ui, en: bool, p: &mut Panel) {
     let label = |c: &'static str, e: &'static str| if en { e } else { c };
     let small = ui.available_width() < 470.;
+    if p.drawable.is_empty() {
+        p.drawable = drawable(ui.ctx());
+    }
     ui.horizontal(|ui| {
         ui.add(
             TextEdit::singleline(&mut p.query)
@@ -200,10 +201,15 @@ pub fn ui(ui: &mut Ui, en: bool, p: &mut Panel) {
     ui.horizontal_wrapped(|ui| {
         for (i, name) in tabs.iter().enumerate() {
             let on = p.group == i;
-            if ui
-                .add(Button::new(RichText::new(*name).size(12.)).selected(on))
-                .clicked()
-            {
+            let mut text = RichText::new(*name).size(12.);
+            if on {
+                text = text.color(Color32::from_gray(12));
+            }
+            let mut button = Button::new(text);
+            if on {
+                button = button.fill(Color32::from_gray(245));
+            }
+            if ui.add(button).clicked() {
                 p.group = i;
             }
         }
@@ -256,4 +262,21 @@ pub fn ui(ui: &mut Ui, en: bool, p: &mut Panel) {
                 }
             });
         });
+}
+
+#[test]
+fn symbols_are_found_by_group_or_by_themselves() {
+    let ctx = Context::default();
+    let mut p = Panel::default();
+    let _ = ctx.run(Default::default(), |ctx| p.drawable = drawable(ctx));
+    let all = shown(&p);
+    assert!(all.len() > 200);
+    let once: std::collections::HashSet<_> = all.iter().collect();
+    assert_eq!(once.len(), all.len());
+    for query in ["Math", "matem"] {
+        p.query = query.into();
+        assert!(shown(&p).contains(&"+") && !shown(&p).contains(&"€"), "{query}");
+    }
+    p.query = "€".into();
+    assert_eq!(shown(&p), ["€"]);
 }

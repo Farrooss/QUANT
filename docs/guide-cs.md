@@ -1,6 +1,6 @@
-# QUANT 1.23.0
+# QUANT 1.24.0
 
-QUANT je sada 100 nástrojů pro Windows x64. Spusť **QUANT.exe** vedle složky **tools**.
+QUANT je sada 103 nástrojů pro Windows x64. Spusť **QUANT.exe** vedle složky **tools**.
 
 ## Stažení
 
@@ -129,6 +129,10 @@ Na kartě **Body** zvol **Vybrat body**. Najeď na cíl a stiskni F7. U kurzoru 
 
 Na kartě **Nastavení** vyber tlačítko myši, dvojklik, prodlevu, počet cyklů a odpočet. Novou prodlevu můžeš přenést na všechny body. Bez bodů autoklikr kliká u kurzoru. Nula cyklů znamená běh až do zastavení. Po stisknutí **Spustit** přesuň kurzor nebo okno QUANT mimo cíle. F6 nebo Esc klikání zastaví. Připomene to i proužek nahoře na obrazovce, kliknutí jím projdou. Místo F6 si v nastavení můžeš zvolit jinou klávesu.
 
+## Anti screen share
+
+Po zapnutí dostanou snímky, záznamy a sdílení obrazovky jen černou plochu. Ty vidíš obrazovku normálně a myš i klávesnice fungují dál. Platí to i pro klipy a záznamy v QUANT. Vypneš ho klávesou F6, tlačítkem nebo z ikony u hodin. Kamera nebo telefon namířený na monitor obraz zachytí. Hra v režimu celé obrazovky může krytí překrýt.
+
 ## Barvy monitoru
 
 Na kartě **Profily** vyzkoušej **Tmavé scény** pro rozlišení detailů ve stínu, **Živé barvy** pro výraznější sytost nebo **Večer** pro teplejší obraz. Předvolby se použijí kliknutím. Vlastní profil vyber v seznamu a stiskni **Použít profil**. Změny na monitoru se ukládají odděleně od pojmenovaných profilů. Přepsání i smazání profilu vyžaduje potvrzení.
@@ -209,7 +213,7 @@ Po spuštění se automaticky začne plnit historie posledních 30 sekund. Při 
 
 ## Knihovna a přehrávání
 
-Náhledy obrázků a videí se načítají postupně. První nabídka filtruje klipy, záznamy, ostatní videa, obrázky a zvuk. Druhá řadí podle času, názvu či velikosti. Lupa hledá v názvech. QUANT pozná své klipy a záznamy podle začátku názvu souboru. Po vlastním přejmenování se mohou zobrazit mezi ostatními videi. Náhledy se ukládají do %APPDATA%\QUANT\thumbs.
+Náhledy obrázků a videí se načítají postupně. První nabídka filtruje klipy, záznamy, ostatní videa, obrázky a zvuk. Druhá řadí podle času, názvu či velikosti. Lupa hledá v názvech. QUANT pozná své klipy a záznamy podle názvu nebo složky, takže přejmenování je nepřesune mezi ostatní videa. Náhledy se ukládají do %APPDATA%\QUANT\thumbs.
 
 **Otevřít složku** otevře nastavený výstup. Ikona složky v řádku označí příslušný soubor v Průzkumníku. Tužka změní název a zachová příponu. Šipka nahoru zkopíruje soubor do schránky Windows. Vlož ho přes Ctrl+V do aplikace podporující přílohy. QUANT sám nic neodesílá. Koš vyžaduje potvrzení.
 
@@ -241,7 +245,7 @@ Pokud Windows při zamknutí nebo přepnutí relace dočasně odmítne přístup
 
 ## Vývoj
 
-Po klonování repozitáře a instalaci [QUANT 1.23.0](https://github.com/noqter/QUANT/releases/tag/v1.23.0) spusť v kořeni projektu následující příkazy. Skript převezme jen potřebné nástroje z instalace a ověří každý soubor podle **tools.sha256**. Máš-li přenosný ZIP, můžeš místo přepínače **-Installed** použít **-Archive** s cestou k ZIPu.
+Po klonování repozitáře a instalaci [QUANT 1.24.0](https://github.com/noqter/QUANT/releases/tag/v1.24.0) spusť v kořeni projektu následující příkazy. Skript převezme jen potřebné nástroje z instalace a ověří každý soubor podle **tools.sha256**. Máš-li přenosný ZIP, můžeš místo přepínače **-Installed** použít **-Archive** s cestou k ZIPu.
 
 ```powershell
 .\restore-tools.ps1 -Installed

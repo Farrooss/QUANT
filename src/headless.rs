@@ -66,7 +66,6 @@ pub(super) fn mock() -> App {
         flip: false,
         symbols: Default::default(),
         cover: Default::default(),
-        animate: None,
         limits: None,
     }
 }
@@ -283,6 +282,8 @@ fn preview() {
             ("restore", 0),
             ("limiter", 0),
             ("netcheck", 0),
+            ("symbols", 0),
+            ("cover", 0),
             ("netrun", 0),
             ("paper", 0),
             ("downloads", 0),
@@ -357,7 +358,7 @@ fn preview() {
                     | "narration"
                     | "instagramvideo"
                     | "instagramaudio"
-                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun" | "paper"
+                    | "fit" | "voicesplit" | "reframe" | "duplicate" | "restore" | "limiter" | "downloads" | "netcheck" | "netrun" | "paper" | "symbols" | "cover"
                     | "wifimic"
                     | "wificam"
                     | "touchpad"
@@ -439,6 +440,8 @@ fn preview() {
                 "screenshot" => 98,
                 "netcheck" | "netrun" => 99,
                 "paper" => 100,
+                "symbols" => 101,
+                "cover" => 102,
                 "wifimic" => 73,
                 "wificam" => 74,
                 "touchpad" => 75,

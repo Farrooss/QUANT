@@ -16,11 +16,12 @@ pub struct Panel {
     pub updated: bool,
 }
 /// What changed in this version, shown once after the update.
-const NEWS: [(&str, &str); 4] = [
-    ("Velikost okna měníš tažením za roh. Když ho zúžíš, přepne se na krátký seznam.", "Drag a corner to resize the window. Make it narrow and it turns into a short list."),
-    ("Záznam a klipy na HDR monitoru už nejsou vybledlé.", "Recordings and clips from an HDR monitor no longer turn white."),
-    ("Autoclicker má vlastní klávesu pro zastavení. Esc funguje vždy.", "Auto clicker lets you choose the stop key. Esc always works."),
-    ("Okno se nekreslí rychleji, než zvládne monitor. Opravený pád při opakovaném záznamu okna.", "The window no longer draws faster than your monitor. Fixed a crash when recording a window again."),
+const NEWS: [(&str, &str); 5] = [
+    ("Víc nástrojů najednou v kartách. Otevřeš je tlačítkem + nebo Ctrl+T.", "Open several tools in tabs with the + button or Ctrl+T."),
+    ("V knihovně vybereš víc souborů a najednou je zkopíruješ, exportuješ nebo smažeš.", "Select several files in the library to copy, export or delete them together."),
+    ("Dva nové nástroje: Knihovna symbolů a Anti screen share.", "Two new tools: Symbol library and Anti screen share."),
+    ("Klikání na počítačích s grafikou Intel by už mělo sedět.", "Clicks should land in the right place on Intel graphics."),
+    ("Plynulejší animace, spolehlivější nahrávání a desítka dalších oprav.", "Smoother animations, more reliable recording and ten more fixes."),
 ];
 fn version(s: &str) -> Option<[u32; 3]> {
     let v = s.strip_prefix('v').unwrap_or(s);

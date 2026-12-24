@@ -2194,16 +2194,16 @@ impl App {
             (
                 t("Krytí běží", "Cover is on"),
                 t(
-                    "Záznam a sdílení vidí černou. Krytí je pro tebe neviditelné. Vypneš ho klávesou F6 nebo tlačítkem níž.",
-                    "Recordings and shares see black. The cover is invisible for you. F6 or the button below turns it off.",
+                    "Záznam vidí černou. Vypneš klávesou F6.",
+                    "Captures see black. F6 turns it off.",
                 ),
             )
         } else {
             (
                 t("Krytí je vypnuté", "Cover is off"),
                 t(
-                    "Přes celou obrazovku. Snímky a sdílení dostanou černou.",
-                    "Covers every monitor. Screenshots and shares get black.",
+                    "Záznam a sdílení vidí obrazovku.",
+                    "Captures and shares see your screen.",
                 ),
             )
         };
@@ -2229,7 +2229,7 @@ impl App {
             self.cover.message.clear();
             if running {
                 cover::hide();
-            } else if let Err(e) = cover::show(en) {
+            } else if let Err(e) = cover::show() {
                 self.cover.message = message(en, &e);
             }
         }
