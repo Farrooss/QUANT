@@ -180,7 +180,8 @@ pub struct FileUI {
     pub query: String,
     sort: String,
     searching: bool,
-    thumbs: HashMap<ThumbKey, Option<TextureHandle>>,
+    /// Each picture with the last frame that showed it.
+    thumbs: HashMap<ThumbKey, (Option<TextureHandle>, u64)>,
     loading: Option<mpsc::Receiver<(ThumbKey, Option<ColorImage>)>>,
     pub rename: Option<(usize, String)>,
     pub feedback: Option<(String, Instant)>,
@@ -189,14 +190,16 @@ pub struct FileUI {
     focus: bool,
 }
 type ThumbKey = (PathBuf, u64, u64);
+const THUMBS: usize = 96;
 impl FileUI {
     fn thumb(&mut self, ctx: &Context, e: &engine::Entry, live: bool) -> Option<TextureHandle> {
         if matches!(e.kind, "audio" | "voice") {
             return None;
         }
         let key = (e.path.clone(), e.modified, e.size);
-        if let Some(t) = self.thumbs.get(&key) {
-            return t.clone();
+        if let Some((texture, used)) = self.thumbs.get_mut(&key) {
+            *used = ctx.cumulative_pass_nr();
+            return texture.clone();
         }
         if live && self.loading.is_none() {
             let (tx, rx) = mpsc::channel();
@@ -246,7 +249,7 @@ impl FileUI {
         for entry in entries {
             self.thumbs.insert(
                 (entry.path.clone(), entry.modified, entry.size),
-                Some(tex.clone()),
+                (Some(tex.clone()), 0),
             );
         }
     }
@@ -254,13 +257,19 @@ impl FileUI {
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
                 Ok((id, img)) => {
-                    if self.thumbs.len() >= 96 {
-                        self.thumbs.clear()
+                    // Clearing everything would load the visible rows again.
+                    if self.thumbs.len() >= THUMBS
+                        && let Some(oldest) = self
+                            .thumbs
+                            .iter()
+                            .min_by_key(|(_, (_, used))| *used)
+                            .map(|(key, _)| key.clone())
+                    {
+                        self.thumbs.remove(&oldest);
                     }
-                    self.thumbs.insert(
-                        id,
-                        img.map(|c| ctx.load_texture("thumbnail", c, TextureOptions::LINEAR)),
-                    );
+                    let texture =
+                        img.map(|c| ctx.load_texture("thumbnail", c, TextureOptions::LINEAR));
+                    self.thumbs.insert(id, (texture, ctx.cumulative_pass_nr()));
                     self.loading = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.loading = None,
@@ -1491,6 +1500,38 @@ fn hidden_playback_and_release() {
     assert!(!target.exists());
 }
 
+#[test]
+fn a_full_thumbnail_cache_drops_only_the_oldest() {
+    let ctx = Context::default();
+    let mut files = FileUI::default();
+    let entry = |i: usize| engine::Entry {
+        path: format!("{i}.mp4").into(),
+        name: String::new(),
+        kind: "video",
+        size: 0,
+        modified: 0,
+    };
+    let key = |i: usize| (entry(i).path, 0, 0);
+    let add = |files: &mut FileUI, i: usize| {
+        let _ = ctx.run(Default::default(), |ctx| {
+            // The first row stays on the screen the whole time.
+            files.thumb(ctx, &entry(0), false);
+            let (tx, rx) = mpsc::channel();
+            tx.send((key(i), Some(ColorImage::new([1, 1], Color32::RED)))).unwrap();
+            files.loading = Some(rx);
+            files.receive_thumbnail(ctx);
+        });
+    };
+    for i in 0..THUMBS + 10 {
+        add(&mut files, i);
+    }
+    assert_eq!(files.thumbs.len(), THUMBS);
+    assert!(files.thumbs.contains_key(&key(0)));
+    for i in 1..=10 {
+        assert!(!files.thumbs.contains_key(&key(i)), "{i}");
+    }
+    assert!((11..THUMBS + 10).all(|i| files.thumbs.contains_key(&key(i))));
+}
 #[cfg(test)]
 pub(crate) fn check_clip_frame(path: &Path) {
     unsafe {
