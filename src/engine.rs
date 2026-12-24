@@ -1294,14 +1294,23 @@ fn library_kind(name: &str) -> Option<&'static str> {
     })
 }
 pub fn library(folder: &Path) -> Vec<Entry> {
-    let dirs = std::iter::once(folder.to_owned())
-        .chain(SUBFOLDERS.iter().map(|s| folder.join(s)));
+    let dirs = std::iter::once((folder.to_owned(), ""))
+        .chain(SUBFOLDERS.iter().map(|s| (folder.join(s), *s)));
     let mut list: Vec<Entry> = dirs
-        .flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten())
-        .filter_map(|e| {
+        .flat_map(|(d, sub)| {
+            let files = fs::read_dir(d).into_iter().flatten().flatten();
+            files.map(move |e| (e, sub))
+        })
+        .filter_map(|(e, sub)| {
             let meta = e.metadata().ok().filter(|m| m.is_file())?;
             let name = e.file_name().to_string_lossy().into_owned();
-            let kind = library_kind(&name)?;
+            // A renamed capture has only its folder left to tell what it is.
+            let kind = match (sub, library_kind(&name)?) {
+                ("Clips", "video") => "clip",
+                ("Recordings", "video") => "recording",
+                ("Voice", "audio") => "voice",
+                (_, kind) => kind,
+            };
             let modified = meta
                 .modified()
                 .ok()?
@@ -1489,6 +1498,28 @@ fn every_result_has_the_right_folder() {
         for ext in list.split(' ') {
             assert_eq!(subfolder(&format!("My file - QUANT.{ext}")), folder, "{ext}");
         }
+    }
+}
+#[test]
+fn renamed_captures_keep_their_category() {
+    let d = tempfile::tempdir().unwrap();
+    for (dir, name, kind) in [
+        ("Clips", "QUANT Clip 1.mp4", "clip"),
+        ("Recordings", "QUANT Recording 1.mp4", "recording"),
+        ("Voice", "QUANT Voice 1.wav", "voice"),
+        ("Videos", "holiday.mp4", "video"),
+        ("Audio", "song.wav", "audio"),
+        ("Clips", "cover.png", "image"),
+    ] {
+        fs::create_dir_all(d.path().join(dir)).unwrap();
+        let old = d.path().join(dir).join(name);
+        fs::write(&old, b"a").unwrap();
+        let entry = library(d.path()).pop().unwrap();
+        assert_eq!(entry.kind, kind, "{name}");
+        let new = rename_entry(d.path(), &entry, "Gameplay", d.path()).unwrap();
+        let entry = library(d.path()).pop().unwrap();
+        assert_eq!((entry.path, entry.kind), (new.clone(), kind));
+        fs::remove_file(new).unwrap();
     }
 }
 #[test]
