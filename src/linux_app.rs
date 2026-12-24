@@ -35,6 +35,12 @@ mod audio;
 mod clicker;
 #[path = "linux/colour.rs"]
 mod colour;
+#[path = "linux/colour_gnome.rs"]
+mod colour_gnome;
+#[path = "linux/colour_kde.rs"]
+mod colour_kde;
+#[path = "linux/colour_x11.rs"]
+mod colour_x11;
 #[path = "linux/connect.rs"]
 mod connect;
 #[path = "linux/desktop.rs"]
@@ -43,6 +49,8 @@ mod desktop;
 mod disk;
 #[path = "linux/guard.rs"]
 mod guard;
+#[path = "linux/icc.rs"]
+mod icc;
 #[path = "linux/input.rs"]
 mod input;
 #[path = "linux/limiter.rs"]
@@ -51,6 +59,8 @@ mod limiter;
 mod narration;
 #[path = "linux/phone.rs"]
 mod phone;
+#[path = "linux/ramps.rs"]
+mod ramps;
 #[path = "linux/restore.rs"]
 mod restore;
 #[path = "linux/screen.rs"]
@@ -59,6 +69,8 @@ mod screen;
 mod share;
 #[path = "linux/sorter.rs"]
 mod sorter;
+#[path = "linux/vibrance.rs"]
+mod vibrance;
 #[path = "linux/vision.rs"]
 mod vision;
 
