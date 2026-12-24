@@ -17,6 +17,7 @@ pub struct Form {
     started: bool,
     copied: Option<Instant>,
     frame: FramePreview,
+    blur: quant::blur::Picker,
     input: String,
     pub files: Vec<PathBuf>,
     output: String,
@@ -1580,6 +1581,7 @@ impl App {
                 {
                     f.files.clear();
                     f.frame = Default::default();
+                    f.blur = Default::default();
                     f.photo = None;
                     self.paths.clear();
                     self.notice.clear();
@@ -1723,6 +1725,7 @@ impl App {
                 }
                 f.files = files;
                 f.frame = Default::default();
+                f.blur = Default::default();
                 self.paths.clear();
                 self.notice.clear();
                 ui.ctx().request_repaint();
@@ -1798,6 +1801,12 @@ impl App {
         }
         let original_option = option.clone();
         let original_quality = f.quality.clone();
+        if id == "vblur"
+            && let Some(path) = f.files.first()
+            && f.blur.ui(ui, path, option, en, green())
+        {
+            self.paths.clear();
+        }
         if id == "paper" {
             let ext = f.files.first().and_then(|p| p.extension()).unwrap_or_default().to_string_lossy().to_ascii_lowercase();
             let options = quant::document::options(&ext, en);
@@ -1897,10 +1906,13 @@ impl App {
                 ui.add_space(spare);
             }
         }
+        // Nothing to cover would save a copy that still shows everything.
+        let covers = (id == "vblur").then(|| f.blur.option(option));
         let start = ui
             .add_enabled_ui(
                 !self.busy
                     && !invalid
+                    && covers != Some(None)
                     && if file {
                         !f.files.is_empty()
                     } else {
@@ -1926,6 +1938,8 @@ impl App {
             let kind = id.to_owned();
             let option = if id == "mega" {
                 format!("{}:{}", option, f.quality)
+            } else if let Some(Some(areas)) = covers {
+                areas
             } else {
                 option.clone()
             };
