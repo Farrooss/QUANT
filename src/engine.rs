@@ -1281,10 +1281,13 @@ fn library_kind(name: &str) -> Option<&'static str> {
         {
             "recording"
         }
-        "mp4" | "mkv" | "mov" | "webm" | "avi" => "video",
         "wav" if name.starts_with("QUANT Voice") => "voice",
-        "mp3" | "wav" | "flac" | "m4a" | "ogg" | "opus" | "aac" => "audio",
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" => "image",
+        "jpeg" | "gif" => "image",
+        // Everything the converter can make, except documents.
+        "pdf" => return None,
+        e if crate::mega::VIDEO.contains(&e) => "video",
+        e if crate::mega::AUDIO.contains(&e) => "audio",
+        e if crate::mega::IMAGE.contains(&e) => "image",
         _ => return None,
     })
 }
@@ -1386,6 +1389,29 @@ pub fn thumbnail(file: &Path, cache: &Path) -> Result<PathBuf> {
         }
     }
     Err("Náhled se nepodařilo vytvořit.".into())
+}
+
+/// Opens a picture for the preview. FFmpeg reads the formats this app does not.
+pub fn open_picture(file: &Path) -> Result<image::DynamicImage> {
+    image::open(file).or_else(|_| {
+        let out = hidden(Command::new(tool("ffmpeg.exe")))
+            .args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i"])
+            .arg(file)
+            .args([
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(1500,iw)':'min(1000,ih)':force_original_aspect_ratio=decrease",
+                "-c:v",
+                "png",
+                "-f",
+                "image2pipe",
+                "-",
+            ])
+            .output()
+            .map_err(err)?;
+        image::load_from_memory(&out.stdout).map_err(err)
+    })
 }
 
 /// Stream copy, so the cut snaps to the nearest earlier keyframe (QUANT records one per second).

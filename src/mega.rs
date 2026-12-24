@@ -5,13 +5,13 @@ pub const INPUT: &[&str] = &[
     "webp", "bmp", "tiff", "tif", "ico", "avif", "tga", "ppm", "pgm", "pbm", "jfif", "jpe", "apng",
     "srt", "vtt", "ass", "ssa",
 ];
-const VIDEO: &[&str] = &[
+pub(crate) const VIDEO: &[&str] = &[
     "mp4", "mkv", "mov", "webm", "avi", "m4v", "ts", "flv", "ogv", "gif",
 ];
-const AUDIO: &[&str] = &[
+pub(crate) const AUDIO: &[&str] = &[
     "mp3", "wav", "flac", "m4a", "aac", "opus", "ogg", "aiff", "wma", "ac3", "caf",
 ];
-const IMAGE: &[&str] = &[
+pub(crate) const IMAGE: &[&str] = &[
     "png", "jpg", "webp", "bmp", "tiff", "ico", "avif", "tga", "ppm", "pdf",
 ];
 const SUBS: &[&str] = &["srt", "vtt", "ass"];
@@ -279,6 +279,37 @@ fn pdf(jpg: &Path, dest: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use crate::engine::{hidden, process};
+    #[test]
+    fn the_library_shows_every_converted_file() {
+        use crate::engine::{library, open_picture};
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("in").join("photo.png");
+        fs::create_dir(src.parent().unwrap()).unwrap();
+        image::RgbImage::from_pixel(64, 48, image::Rgb([27, 102, 211]))
+            .save(&src)
+            .unwrap();
+        for (kind, list) in [("video", VIDEO), ("audio", AUDIO), ("image", IMAGE)] {
+            for ext in list.iter().filter(|e| **e != "pdf") {
+                let file = d.path().join(format!("photo - QUANT.{ext}"));
+                if kind == "image" {
+                    let job = Job {
+                        kind: "mega".into(),
+                        source: src.to_string_lossy().into(),
+                        option: format!("{ext}:high"),
+                    };
+                    convert(&job, d.path(), "photo", &AtomicBool::new(false)).unwrap();
+                    let img = open_picture(&file).expect(ext).to_rgb8();
+                    let mid = img.get_pixel(img.width() / 2, img.height() / 2).0;
+                    assert!(mid[2] > 180 && mid[0] < 60, "{ext} {mid:?}");
+                } else {
+                    fs::write(&file, b"x").unwrap();
+                }
+                let shown = library(d.path()).pop().expect(ext);
+                assert_eq!(shown.kind, if *ext == "gif" { "image" } else { kind }, "{ext}");
+                fs::remove_file(file).unwrap();
+            }
+        }
+    }
     #[test]
     fn format_matrix() {
         let d = tempfile::tempdir().unwrap();
