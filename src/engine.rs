@@ -971,6 +971,28 @@ pub(crate) fn run(cmd: Command, dir: &Path, cancel: &AtomicBool) -> Result<()> {
 
 // Create the final name only after the conversion succeeds. Never replace an existing file.
 pub fn publish(path: &Path, output: &Path) -> Result<PathBuf> {
+    publish_with(path, output, |from, to| fs::hard_link(from, to))
+}
+/// Copies into a hidden name in `output`, so an interrupted copy never looks finished.
+fn stage(from: &mut impl std::io::Read, output: &Path) -> Result<tempfile::NamedTempFile> {
+    let mut options = tempfile::Builder::new();
+    options.prefix(".quant-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        options.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut temp = options.tempfile_in(output).map_err(err)?;
+    std::io::copy(from, &mut temp).map_err(err)?;
+    temp.as_file().sync_all().map_err(err)?;
+    Ok(temp)
+}
+fn publish_with(
+    path: &Path,
+    output: &Path,
+    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<PathBuf> {
+    let mut copy = None;
     let stem = path.file_stem().unwrap().to_string_lossy();
     let ext = path.extension().unwrap().to_string_lossy();
     for i in 1..=9999 {
@@ -980,22 +1002,21 @@ pub fn publish(path: &Path, output: &Path) -> Result<PathBuf> {
             format!("{stem} ({i}).{ext}")
         };
         let dest = output.join(name);
-        match fs::hard_link(path, &dest) {
+        match link(path, &dest) {
             Ok(()) => return Ok(dest),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => {
-                let mut from = fs::File::open(path).map_err(err)?;
-                let mut to = match fs::File::create_new(&dest) {
-                    Ok(f) => f,
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(err(e)),
+                let temp = match copy.take() {
+                    Some(temp) => temp,
+                    None => stage(&mut fs::File::open(path).map_err(err)?, output)?,
                 };
-                if let Err(e) = std::io::copy(&mut from, &mut to) {
-                    drop(to);
-                    let _ = fs::remove_file(dest);
-                    return Err(err(e));
+                match temp.persist_noclobber(&dest) {
+                    Ok(_) => return Ok(dest),
+                    Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        copy = Some(e.file)
+                    }
+                    Err(e) => return Err(err(e.error)),
                 }
-                return Ok(dest);
             }
         }
     }
@@ -1475,6 +1496,38 @@ pub fn rename_entry(folder: &Path, entry: &Entry, name: &str, cache: &Path) -> R
     Ok(target)
 }
 
+#[test]
+fn a_copied_result_appears_only_when_complete() {
+    use std::io::{Error, ErrorKind, Read};
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("song.mp3");
+    fs::write(&src, b"whole").unwrap();
+    let out = d.path().join("Audio");
+    fs::create_dir(&out).unwrap();
+    // As on a drive without hard links.
+    let no_links = |_: &Path, _: &Path| Err(ErrorKind::Unsupported.into());
+    assert_eq!(publish_with(&src, &out, no_links).unwrap(), out.join("song.mp3"));
+    fs::write(out.join("song.mp3"), b"mine").unwrap();
+    let second = publish_with(&src, &out, no_links).unwrap();
+    assert_eq!(second, out.join("song (2).mp3"));
+    assert_eq!(fs::read(&second).unwrap(), b"whole");
+    assert_eq!(fs::read(out.join("song.mp3")).unwrap(), b"mine");
+    assert_eq!(fs::read(&src).unwrap(), b"whole");
+    // A copy that breaks half way.
+    struct Broken<'a>(&'a Path, bool);
+    impl Read for Broken<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if std::mem::replace(&mut self.1, true) {
+                assert_eq!(library(self.0).len(), 2);
+                return Err(Error::other("unplugged"));
+            }
+            buf[0] = 1;
+            Ok(1)
+        }
+    }
+    assert!(stage(&mut Broken(&out, false), &out).is_err());
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 2);
+}
 #[test]
 fn rename_preserves_files() {
     let d = tempfile::tempdir().unwrap();
