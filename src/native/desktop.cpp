@@ -19,6 +19,7 @@
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.h>
@@ -42,6 +43,7 @@ static void checkDesktop(HRESULT hr) {
 }
 static void enc(NVENCSTATUS status) { if (status != NV_ENC_SUCCESS) throw -1000-static_cast<int>(status); }
 
+// `monitor` counts like EnumDisplayMonitors, the same list the app shows.
 struct Params {
     unsigned monitor;
     unsigned long long window;
@@ -51,10 +53,29 @@ struct Params {
 enum Codec { AUTO = 0, NV_H264 = 1, NV_HEVC = 2, MF_HARDWARE = 3, MF_SOFTWARE = 4 };
 struct Packet { std::vector<unsigned char> bytes; long long ts = 0; bool key = false; };
 
+// The output of a monitor and the GPU that drives it, which may not be the default GPU.
+static void findOutput(unsigned index, ComPtr<IDXGIAdapter1>& adapter, ComPtr<IDXGIOutput>& out) {
+    std::vector<HMONITOR> monitors;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, RECT*, LPARAM list) -> BOOL {
+        reinterpret_cast<std::vector<HMONITOR>*>(list)->push_back(m);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&monitors));
+    // A new factory also knows about changes since the last capture.
+    ComPtr<IDXGIFactory1> factory; check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+    if (index < monitors.size())
+        for (UINT a = 0; SUCCEEDED(factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf())); a++)
+            for (UINT o = 0; SUCCEEDED(adapter->EnumOutputs(o, out.ReleaseAndGetAddressOf())); o++) {
+                DXGI_OUTPUT_DESC d{};
+                if (SUCCEEDED(out->GetDesc(&d)) && d.Monitor == monitors[index]) return;
+            }
+    // Not there during a display change. The capture tries again.
+    throw static_cast<int>(DXGI_ERROR_NOT_FOUND);
+}
 // Brightness of SDR white on an HDR monitor in scRGB units (1 = 80 nits). 0 when the monitor is not in HDR.
-static float hdrWhite(IDXGIAdapter* first, HMONITOR monitor) {
+static float hdrWhite(HMONITOR monitor) {
+    // An older factory keeps reporting the state from before HDR was switched.
     ComPtr<IDXGIFactory1> factory;
-    if (FAILED(first->GetParent(IID_PPV_ARGS(&factory)))) return 0;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return 0;
     bool hdr = false;
     ComPtr<IDXGIAdapter1> adapter;
     for (UINT a = 0; !hdr && SUCCEEDED(factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf())); a++) {
@@ -354,8 +375,13 @@ struct MfEncoder : Encoder {
     }
     ~MfEncoder() {
         if (mft) {
-            mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
-            mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+            // AMD's encoder can wait forever in END_STREAMING while a frame is still inside.
+            // Drop that frame, Shutdown below ends the stream.
+            if (events) mft->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+            else {
+                mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+                mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+            }
             if (d3d) mft->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0);
             if (events) {
                 ComPtr<IMFShutdown> stop;
@@ -415,10 +441,18 @@ struct MfEncoder : Encoder {
         return true;
     }
     void pump(bool wait, std::deque<Packet>& out) {
+        const ULONGLONG start = GetTickCount64();
         for (;;) {
             ComPtr<IMFMediaEvent> e;
-            HRESULT hr = events->GetEvent(wait ? 0 : MF_EVENT_FLAG_NO_WAIT, &e);
-            if (hr == MF_E_NO_EVENTS_AVAILABLE) return;
+            HRESULT hr = events->GetEvent(MF_EVENT_FLAG_NO_WAIT, &e);
+            if (hr == MF_E_NO_EVENTS_AVAILABLE) {
+                if (!wait) return;
+                // A driver that restarts, as when a game takes the screen, never answers.
+                // Waiting without a limit would freeze the capture. A new one starts instead.
+                if (GetTickCount64() - start > 3000) throw static_cast<int>(DXGI_ERROR_DEVICE_REMOVED);
+                Sleep(1);
+                continue;
+            }
             check(hr);
             MediaEventType type = MEUnknown; check(e->GetType(&type));
             if (type == METransformNeedInput) {
@@ -487,7 +521,18 @@ struct Desktop {
     ComPtr<IDXGIOutputDuplication> dup;
     RECT bounds{};
     HRESULT released = S_OK;
+    // What the duplication was opened with, to open only that again.
+    ComPtr<IDXGIOutput> output;
+    RECT place{};
+    float white = 0;
+    int hdrTest = 0;
+    // Recent reopens, whether to report one, and whether its first picture is due.
+    ULONGLONG reopenedSince = 0;
+    int reopens = 0;
+    bool reopened = false, renew = false;
     HWND window = nullptr;
+    // The captured monitor when it refuses duplication.
+    HMONITOR screen = nullptr;
     wdx::Direct3D11::IDirect3DDevice runtime{nullptr};
     wgc::Direct3D11CaptureFramePool pool{nullptr};
     wgc::GraphicsCaptureSession session{nullptr};
@@ -597,6 +642,43 @@ struct Desktop {
         if (full) black.RGBA = {0.f, 0.f, 0.f, 1.f}; else black.YCbCr = {0.0625f, 0.5f, 0.5f, 1.f};
         video->VideoProcessorSetOutputBackgroundColor(processor.Get(), !full, &black);
     }
+    HRESULT duplicate() {
+        ComPtr<IDXGIOutput5> out5;
+        if (tone && SUCCEEDED(output.As(&out5))) {
+            // Windows hands out the HDR picture only to a per-monitor aware thread.
+            const auto before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            const DXGI_FORMAT wanted[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
+            const HRESULT hr = out5->DuplicateOutput1(device.Get(), 0, hdrTest ? 1 : 2, wanted, dup.ReleaseAndGetAddressOf());
+            if (before) SetThreadDpiAwarenessContext(before);
+            if (SUCCEEDED(hr)) return hr;
+        }
+        ComPtr<IDXGIOutput1> out1; check(output.As(&out1));
+        return out1->DuplicateOutput(device.Get(), dup.ReleaseAndGetAddressOf());
+    }
+    // Windows ends a duplication whenever a game enters or leaves fullscreen or
+    // the driver changes how it shows the desktop. If the monitor is still the
+    // same, a new duplication is enough: a full restart also builds a new GPU
+    // device and encoder, which can be felt on the whole PC and empties the clip
+    // buffer. False leaves it to that restart, also when it happens again and again.
+    bool reopen() {
+        const ULONGLONG now = GetTickCount64();
+        if (now - reopenedSince > 5000) { reopenedSince = now; reopens = 0; }
+        if (++reopens > 3) return false;
+        DXGI_OUTPUT_DESC d{}; MONITORINFO info{}; info.cbSize = sizeof(info);
+        if (FAILED(output->GetDesc(&d)) || !GetMonitorInfoW(d.Monitor, &info) || !EqualRect(&info.rcMonitor, &place)) return false;
+        if (!hdrTest && hdrWhite(d.Monitor) != white) return false;
+        // Only one duplication may exist, so the lost one has to go first.
+        dup.Reset();
+        HRESULT hr = duplicate();
+        // Windows refuses for a moment while it is still switching.
+        for (int i = 0; i < 4 && hr == E_ACCESSDENIED; i++) { Sleep(50); hr = duplicate(); }
+        if (FAILED(hr)) return false;
+        DXGI_OUTDUPL_DESC mode{}; dup->GetDesc(&mode);
+        if (mode.ModeDesc.Width != sourceW || mode.ModeDesc.Height != sourceH ||
+            (mode.Rotation != DXGI_MODE_ROTATION_IDENTITY && mode.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED)) return false;
+        released = S_OK;
+        return renew = reopened = true;
+    }
     void open(const Params& p) {
         // C++/WinRT keeps capture factories for the whole process. Without this the
         // last CoUninitialize unloads them and the next window capture crashes.
@@ -604,7 +686,10 @@ struct Desktop {
         static const HRESULT kept = CoIncrementMTAUsage(&keep); (void)kept;
         com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         check(MFStartup(MF_VERSION, MFSTARTUP_LITE)); mf = true;
-        check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+        // Duplication works only on the GPU that drives the monitor.
+        ComPtr<IDXGIAdapter1> owner; ComPtr<IDXGIOutput> out;
+        if (p.test <= 0 && !p.window) findOutput(p.monitor, owner, out);
+        check(D3D11CreateDevice(owner.Get(), owner ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
             &device, nullptr, &context));
         ComPtr<ID3D10Multithread> guard;
@@ -615,25 +700,21 @@ struct Desktop {
         cursor = p.cursor != 0; fps = p.fps;
         // Tests force the HDR path: a picture 2.5 times brighter, or an SDR desktop read as scRGB.
         const auto hdr = [&](HMONITOR m) {
-            const float white = p.hdr ? (p.test ? 2.5f : 1.f) : hdrWhite(adapter.Get(), m);
+            white = p.hdr ? (p.test ? 2.5f : 1.f) : hdrWhite(m);
             if (white > 0) tone = std::make_unique<ToneMap>(device.Get(), white);
         };
-        if (p.test) {
-            synthetic = 1;
-            if (p.hdr) hdr(nullptr);
-            sourceW = unsigned(p.test) & ~1u; sourceH = unsigned(p.test) * 9 / 16 & ~1u;
-        } else if (p.window) {
-            window = reinterpret_cast<HWND>(p.window);
-            if (!IsWindow(window)) throw -8;
+        // Window capture also serves a monitor that refuses duplication.
+        const auto capture = [&](HWND target, HMONITOR monitor) {
             auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
             wgc::GraphicsCaptureItem item{nullptr};
-            check(interop->CreateForWindow(window, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item)));
+            const auto id = winrt::guid_of<wgc::GraphicsCaptureItem>();
+            check(target ? interop->CreateForWindow(target, id, winrt::put_abi(item))
+                         : interop->CreateForMonitor(monitor, id, winrt::put_abi(item)));
             winrt::com_ptr<::IInspectable> inspectable;
             check(CreateDirect3D11DeviceFromDXGIDevice(dx.Get(), inspectable.put()));
             runtime = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
             poolSize = item.Size();
             if (poolSize.Width < 2 || poolSize.Height < 2) throw -8;
-            hdr(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
             if (tone) poolFormat = wdx::DirectXPixelFormat::R16G16B16A16Float;
             pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(runtime, poolFormat, 2, poolSize);
             session = pool.CreateCaptureSession(item);
@@ -641,27 +722,35 @@ struct Desktop {
             try { session.IsBorderRequired(false); } catch (...) {}
             session.StartCapture();
             sourceW = unsigned(poolSize.Width) & ~1u; sourceH = unsigned(poolSize.Height) & ~1u;
+        };
+        if (p.test > 0) {
+            synthetic = 1;
+            if (p.hdr) hdr(nullptr);
+            sourceW = unsigned(p.test) & ~1u; sourceH = unsigned(p.test) * 9 / 16 & ~1u;
+        } else if (p.window) {
+            window = reinterpret_cast<HWND>(p.window);
+            if (!IsWindow(window)) throw -8;
+            hdr(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+            capture(window, nullptr);
         } else {
-            ComPtr<IDXGIOutput> out; check(adapter->EnumOutputs(p.monitor, &out));
             DXGI_OUTPUT_DESC d{}; check(out->GetDesc(&d));
             if (!d.AttachedToDesktop || d.Rotation != DXGI_MODE_ROTATION_IDENTITY) throw -2;
             bounds = d.DesktopCoordinates;
-            sourceW = bounds.right - bounds.left; sourceH = bounds.bottom - bounds.top;
-            if (!sourceW || !sourceH || sourceW % 2 || sourceH % 2 || sourceW > 8192 || sourceH > 8192) throw -3;
             hdr(d.Monitor);
-            ComPtr<IDXGIOutput5> out5;
-            if (tone && SUCCEEDED(out.As(&out5))) {
-                // Windows hands out the HDR picture only to a per-monitor aware thread.
-                const auto before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-                const DXGI_FORMAT wanted[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM};
-                const HRESULT hr = out5->DuplicateOutput1(device.Get(), 0, p.hdr ? 1 : 2, wanted, &dup);
-                if (before) SetThreadDpiAwarenessContext(before);
-                if (FAILED(hr)) dup.Reset();
+            output = out; hdrTest = p.hdr;
+            MONITORINFO info{}; info.cbSize = sizeof(info);
+            if (GetMonitorInfoW(d.Monitor, &info)) place = info.rcMonitor;
+            const HRESULT hr = p.test ? DXGI_ERROR_UNSUPPORTED : duplicate();
+            // Hybrid graphics may refuse for as long as a fullscreen game runs, and
+            // other programs may hold all duplications. Trying again would not help.
+            if (hr == DXGI_ERROR_UNSUPPORTED || hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE) capture(nullptr, screen = d.Monitor);
+            else checkDesktop(hr);
+            if (dup) {
+                // Real pixels. The desktop coordinates above can be scaled or already outdated.
+                DXGI_OUTDUPL_DESC mode{}; dup->GetDesc(&mode);
+                sourceW = mode.ModeDesc.Width; sourceH = mode.ModeDesc.Height;
             }
-            if (!dup) {
-                ComPtr<IDXGIOutput1> out1; check(out.As(&out1));
-                checkDesktop(out1->DuplicateOutput(device.Get(), &dup));
-            }
+            if (!sourceW || !sourceH || sourceW % 2 || sourceH % 2 || sourceW > 8192 || sourceH > 8192) throw -3;
         }
         // Up to 1080p the height is a limit. 1440p and 4K are exact and scale up
         // on the GPU: YouTube gives those uploads a better codec and bitrate.
@@ -679,7 +768,7 @@ struct Desktop {
             try {
                 // A fixed-size monitor already supplies the RGB texture NVENC needs.
                 // Window capture can resize, so it always uses stable output slots.
-                if (window || width != sourceW || height != sourceH) prepareVideo();
+                if (pool || width != sourceW || height != sourceH) prepareVideo();
                 // HEVC: Windows decodes HEVC 4:4:4 with the HEVC extension, H.264 4:4:4 not at all.
                 encoder = std::make_unique<Nvenc>(device.Get(), width, height, fps, p.mbps, true, p.preset, true);
                 codec = NV_HEVC;
@@ -792,9 +881,14 @@ struct Desktop {
             return have = true;
         }
         if (pool) {
-            if (!IsWindow(window)) throw -8;
+            if (window && !IsWindow(window)) throw -8;
             auto frame = pool.TryGetNextFrame();
-            if (!frame) return have && (key || repeat);
+            if (!frame) {
+                // An unplugged monitor only stops sending pictures.
+                MONITORINFO info{}; info.cbSize = sizeof(info);
+                if (screen && !GetMonitorInfoW(screen, &info)) throw static_cast<int>(DXGI_ERROR_ACCESS_LOST);
+                return have && (key || repeat);
+            }
             auto size = frame.ContentSize();
             ComPtr<ID3D11Texture2D> texture;
             auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
@@ -819,9 +913,10 @@ struct Desktop {
         DXGI_OUTDUPL_FRAME_INFO frame{};
         ComPtr<IDXGIResource> resource;
         // A display change may already show when the last frame was returned.
-        checkDesktop(released);
-        HRESULT hr = dup->AcquireNextFrame(have ? 0 : 50, &frame, &resource);
+        HRESULT hr = released;
+        if (SUCCEEDED(hr)) hr = dup->AcquireNextFrame(have && !renew ? 0 : 50, &frame, &resource);
         if (hr == DXGI_ERROR_WAIT_TIMEOUT) return have && (key || repeat);
+        if (hr == DXGI_ERROR_ACCESS_LOST && reopen()) return false;
         checkDesktop(hr);
         // Give the frame back as soon as it is copied. Windows collects new frames
         // only meanwhile, so releasing at the next tick lost every second one.
@@ -829,15 +924,18 @@ struct Desktop {
             Desktop& d;
             ~Release() { d.released = d.dup->ReleaseFrame(); }
         } release{*this};
-        if (have && !frame.LastPresentTime.QuadPart) {
+        // The first picture after reopening is complete, take it even if nothing moves.
+        if (have && !renew && !frame.LastPresentTime.QuadPart) {
             if (!cursor || !frame.LastMouseUpdateTime.QuadPart) return key || repeat;
             uncover();
         } else {
             ComPtr<ID3D11Texture2D> texture; check(resource.As(&texture));
             D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
-            if (desc.Width != sourceW || desc.Height != sourceH) throw -6;
+            // The game changed the resolution after this capture was opened.
+            if (desc.Width != sourceW || desc.Height != sourceH || (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM && !tone))
+                throw static_cast<int>(DXGI_ERROR_ACCESS_LOST);
             take(texture.Get());
-            covered = false;
+            covered = false; renew = false;
             have = true;
         }
         converted = false;
@@ -872,9 +970,10 @@ extern "C" int vx_open(const Params* p, Desktop** result, unsigned* w, unsigned*
 }
 // 1 when a frame was submitted, 0 when the source is unchanged. Flags: bit 0
 // forces a keyframe, bit 1 repeats an unchanged source for a constant rate.
+// 2 when the monitor had to be opened again, with nothing submitted yet.
 extern "C" int vx_frame(Desktop* d, int flags, long long ts) noexcept {
     try {
-        if (!d->acquire((flags & 1) != 0, (flags & 2) != 0)) return 0;
+        if (!d->acquire((flags & 1) != 0, (flags & 2) != 0)) return std::exchange(d->reopened, false) ? 2 : 0;
         d->encode((flags & 1) != 0, ts);
         return 1;
     } catch (int e) { return e; } catch (winrt::hresult_error const& e) { return int32_t(e.code()); } catch (...) { return -1; }
