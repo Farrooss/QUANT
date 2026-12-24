@@ -634,4 +634,212 @@ mod tests {
             assert!(serve(&bad.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_err());
         }
     }
+
+    fn run(line: &str) -> String {
+        let mut words = line.split(' ');
+        let out = Command::new(words.next().unwrap())
+            .args(words)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{line}: {text}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+    /// Two network namespaces joined by a virtual cable.
+    struct Net([String; 2]);
+    impl Net {
+        fn new() -> Self {
+            let names = ["a", "b"].map(|n| format!("quant-{n}-{}", std::process::id()));
+            for n in &names {
+                run(&format!("ip netns add {n}"));
+            }
+            let net = Self(names);
+            let [a, b] = &net.0;
+            run(&format!(
+                "ip -n {a} link add v0 type veth peer name v0 netns {b}"
+            ));
+            for (n, host) in [(a, 1), (b, 2)] {
+                run(&format!("ip -n {n} addr add 10.99.7.{host}/24 dev v0"));
+                run(&format!("ip -n {n} link set v0 up"));
+            }
+            net
+        }
+        fn spawn(&self, side: usize, line: &str) -> Child {
+            Command::new("ip")
+                .args(["netns", "exec", &self.0[side]])
+                .args(line.split(' '))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        }
+        /// The real helper, for a program of the user `nobody`.
+        fn helper(&self, uid: u32, rates: Rates, exe: &str) -> Child {
+            let test = std::env::current_exe().unwrap();
+            let quant = test.ancestors().nth(2).unwrap().join("quant-linux");
+            let quant = quant.display();
+            let [down, up] = rates;
+            self.spawn(
+                0,
+                &format!(
+                    "env -u PKEXEC_UID SUDO_UID={uid} {quant} {ARGUMENT} {down} {up} {exe} iperf3"
+                ),
+            )
+        }
+        /// Number of tables the helper has in place.
+        fn tables(&self, helper: &Child) -> usize {
+            let list = run(&format!("ip netns exec {} nft list tables", self.0[0]));
+            let name = format!("quant_limiter_{}", helper.id());
+            list.lines().filter(|l| l.ends_with(&name)).count()
+        }
+        fn wait_tables(&self, helper: &Child, count: usize) {
+            wait(&format!("{count} tables"), || self.tables(helper) == count);
+        }
+    }
+    impl Drop for Net {
+        fn drop(&mut self) {
+            for n in &self.0 {
+                let _ = Command::new("ip").args(["netns", "del", n]).status();
+            }
+        }
+    }
+    fn wait(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(5), "{what}");
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+    fn guard(helper: &Child) -> Option<i32> {
+        let id = helper.id();
+        let list = fs::read_to_string(format!("/proc/{id}/task/{id}/children")).ok()?;
+        list.split(' ').filter_map(|p| p.parse().ok()).find(|p| {
+            fs::read_to_string(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.contains(ARGUMENT))
+        })
+    }
+    fn kill(pid: i32, signal: i32) {
+        // SAFETY: only used on processes of this test.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    }
+    /// Mean Mb/s over some seconds of iperf3's report on received data.
+    fn mean(report: &str, tag: &str, seconds: std::ops::Range<usize>) -> f64 {
+        let rows: Vec<f64> = report
+            .lines()
+            .filter(|l| l.contains(tag))
+            .filter_map(|l| l.split("Bytes ").nth(1))
+            .filter_map(|l| l.split_whitespace().next()?.parse().ok())
+            .collect();
+        let part = &rows[seconds];
+        part.iter().sum::<f64>() / part.len() as f64
+    }
+
+    // As root, with nftables, iproute2, setpriv and iperf3 installed:
+    //   cargo build --bin quant-linux
+    //   cargo test --bin quant-linux real_traffic -- --ignored --nocapture
+    // Everything happens inside two temporary network namespaces.
+    #[test]
+    #[ignore = "Needs root and network namespaces"]
+    fn limits_real_traffic_and_cleans_up() {
+        let net = Net::new();
+        let exe = run("which iperf3");
+        let exe = fs::canonicalize(exe.trim()).unwrap();
+        let exe = exe.to_str().unwrap();
+        let nobody = format!("setpriv --reuid=65534 --regid=65534 --clear-groups {exe}");
+        let mbit = |n: u64| n * 125_000;
+
+        // Speed: limits start on connections that already run, then change.
+        let server = net.spawn(1, &format!("{exe} -s -1 -i 1 -f m"));
+        thread::sleep(Duration::from_millis(500));
+        let client = net.spawn(0, &format!("{nobody} -c 10.99.7.2 --bidir -t 19 -i 1 -f m"));
+        thread::sleep(Duration::from_secs(1));
+        let mut helper = net.helper(65534, [mbit(25), mbit(10)], exe);
+        let mut input = helper.stdin.take().unwrap();
+        thread::sleep(Duration::from_secs(6));
+        writeln!(input, "{} {}", mbit(100), mbit(5)).unwrap();
+        thread::sleep(Duration::from_secs(6));
+        writeln!(input, "0 {}", mbit(25)).unwrap();
+        let down = client.wait_with_output().unwrap().stdout;
+        let down = String::from_utf8(down).unwrap();
+        let up = String::from_utf8(server.wait_with_output().unwrap().stdout).unwrap();
+        for (seconds, limits) in [(3..7, [25., 10.]), (9..13, [100., 5.])] {
+            let got = [
+                mean(&down, "[RX-C]", seconds.clone()),
+                mean(&up, "[RX-S]", seconds),
+            ];
+            println!("limits {limits:?} Mb/s, measured {got:.1?}");
+            for (got, limit) in got.into_iter().zip(limits) {
+                assert!((got / limit - 1.).abs() < 0.25, "{got} at {limit}");
+            }
+        }
+        let free = mean(&down, "[RX-C]", 15..18);
+        println!("download switched off: {free:.0} Mb/s");
+        assert!(free > 200.);
+        // The target is gone, which ends the helper as well.
+        let said = helper.wait_with_output().unwrap().stdout;
+        let said = String::from_utf8(said).unwrap();
+        assert!(said.ends_with("error gone\n"), "{said}");
+        assert!(
+            parse_bytes(said.lines().next().unwrap().strip_prefix("bytes ").unwrap()).is_some()
+        );
+        drop(input);
+
+        // Clean-up, next to another helper whose tables have to stay.
+        let mut target = net.spawn(0, &format!("{nobody} -s"));
+        thread::sleep(Duration::from_millis(300));
+        let start = || {
+            let helper = net.helper(65534, [mbit(25), mbit(10)], exe);
+            net.wait_tables(&helper, 2);
+            helper
+        };
+        let mut other = start();
+        let _other_open = other.stdin.take();
+        let mut helper = start();
+        let watcher = guard(&helper).unwrap();
+        drop(helper.stdin.take());
+        assert!(helper.wait().unwrap().success());
+        assert_eq!(net.tables(&helper), 0);
+        assert!(!Path::new(&format!("/proc/{watcher}")).exists());
+        for signal in [libc::SIGKILL, libc::SIGABRT] {
+            let mut helper = start();
+            let watcher = guard(&helper).unwrap();
+            kill(helper.id() as i32, signal);
+            helper.wait().unwrap();
+            net.wait_tables(&helper, 0);
+            // Whoever adopts it may take a moment to reap it.
+            wait("guard", || {
+                fs::read(format!("/proc/{watcher}/cmdline")).map_or(true, |c| c.is_empty())
+            });
+        }
+        // Without its guard the helper cleans up itself, and when both are
+        // killed the next helper does.
+        for both in [false, true] {
+            let mut helper = start();
+            kill(guard(&helper).unwrap(), libc::SIGKILL);
+            if both {
+                kill(helper.id() as i32, libc::SIGKILL);
+            }
+            drop(helper.stdin.take());
+            helper.wait().unwrap();
+            if both {
+                assert_eq!(net.tables(&helper), 2);
+                let mut next = start();
+                drop(next.stdin.take());
+                next.wait().unwrap();
+            }
+            assert_eq!(net.tables(&helper), 0);
+        }
+        // Another user's program is off limits.
+        let mut foreign = net.helper(65533, [mbit(25), 0], exe);
+        let _open = foreign.stdin.take();
+        let said = foreign.wait_with_output().unwrap().stdout;
+        assert_eq!(said, b"error gone\n");
+
+        assert_eq!(net.tables(&other), 2);
+        target.kill().unwrap();
+        target.wait().unwrap();
+        let said = other.wait_with_output().unwrap().stdout;
+        assert!(said.ends_with(b"error gone\n"));
+        let left = run(&format!("ip netns exec {} nft list tables", net.0[0]));
+        assert_eq!(left, "");
+    }
 }
