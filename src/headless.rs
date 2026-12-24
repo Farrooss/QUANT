@@ -1681,7 +1681,7 @@ fn native_live_resize() {
                     unreachable!()
                 };
                 app.a.hwnd = h.hwnd.get();
-                resize::attach(app.a.hwnd, &cc.egui_ctx);
+                resize::attach(app.a.hwnd, &cc.egui_ctx, false);
                 Ok(Box::new(Probe {
                     app,
                     seen: Default::default(),
@@ -2053,4 +2053,91 @@ fn motion_settles() {
     for i in 1..12 {
         frame(&mut a, vec![], &format!("press{i}"));
     }
+}
+
+/// The caption style makes older Intel drivers draw the page too low. It must stay
+/// away when winit changes the window, and maximizing must still work.
+#[test]
+#[ignore = "Briefly shows an isolated native test window"]
+fn native_window_without_caption() {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    struct Probe {
+        hwnd: isize,
+        frame: usize,
+        start: RECT,
+        done: Arc<AtomicBool>,
+    }
+    impl eframe::App for Probe {
+        fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+            let h = self.hwnd as _;
+            let mut r = self.start;
+            let mut client = self.start;
+            let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+            info.cbSize = size_of::<MONITORINFO>() as u32;
+            unsafe {
+                GetWindowRect(h, &mut r);
+                GetClientRect(h, &mut client);
+                GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut info);
+                let style = GetWindowLongW(h, GWL_STYLE) as u32;
+                assert_eq!(style & WS_CAPTION, 0, "frame {}", self.frame);
+            }
+            let size = |r: RECT| (r.right - r.left, r.bottom - r.top);
+            match self.frame {
+                0 => self.start = r,
+                5 => ctx.send_viewport_cmd(ViewportCommand::Resizable(false)),
+                10 => ctx.send_viewport_cmd(ViewportCommand::Resizable(true)),
+                15 => {
+                    assert_eq!(size(r), size(self.start));
+                    assert_eq!(size(client), size(r));
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+                }
+                40 => {
+                    let work = info.rcWork;
+                    println!("maximized {:?} client {:?} work {:?}", size(r), size(client), size(work));
+                    assert_ne!(unsafe { IsZoomed(h) }, 0);
+                    assert_eq!((r.left, r.top), (work.left, work.top));
+                    assert!(r.right <= work.right && r.bottom <= work.bottom);
+                    assert!(size(client) == size(r) || size(work) == size(info.rcMonitor));
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+                }
+                65 => {
+                    assert_eq!(size(r), size(self.start));
+                    self.done.store(true, SeqCst);
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+                _ => {}
+            }
+            self.frame += 1;
+            ctx.request_repaint();
+        }
+    }
+    let done = Arc::new(AtomicBool::new(false));
+    let seen = done.clone();
+    let opts = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_decorations(false)
+            .with_active(false)
+            .with_inner_size([820., 480.]),
+        event_loop_builder: Some(Box::new(|b| {
+            b.with_any_thread(true);
+        })),
+        multisampling: 0,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "QUANT caption check",
+        opts,
+        Box::new(move |cc| {
+            let RawWindowHandle::Win32(h) = cc.window_handle().unwrap().as_raw() else {
+                unreachable!()
+            };
+            let hwnd = h.hwnd.get();
+            resize::attach(hwnd, &cc.egui_ctx, true);
+            let start = unsafe { std::mem::zeroed() };
+            Ok(Box::new(Probe { hwnd, frame: 0, start, done }))
+        }),
+    )
+    .unwrap();
+    assert!(seen.load(SeqCst));
 }
