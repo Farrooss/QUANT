@@ -57,7 +57,7 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
 };
 use windows_sys::Win32::{
-    Foundation::RECT, Graphics::Gdi::EnumDisplayMonitors, UI::WindowsAndMessaging::*,
+    Foundation::{POINT, RECT}, Graphics::Gdi::EnumDisplayMonitors, UI::WindowsAndMessaging::*,
 };
 fn monitors() -> Vec<RECT> {
     unsafe extern "system" fn add(
@@ -466,7 +466,10 @@ impl App {
             _ => unreachable!(),
         };
         let (tx, rx) = mpsc::channel();
-        resize::attach(hwnd, &cc.egui_ctx);
+        use eframe::glow::{HasContext, VENDOR};
+        let vendor = cc.gl.as_ref().map(|gl| unsafe { gl.get_parameter_string(VENDOR) });
+        let bare = resize::draws_below_caption(&vendor.unwrap_or_default());
+        resize::attach(hwnd, &cc.egui_ctx, bare);
         // Unsupported DWM preferences are ignored on older Windows versions.
         unsafe {
             use windows_sys::Win32::Graphics::Dwm::*;
