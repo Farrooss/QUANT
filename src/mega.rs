@@ -297,7 +297,12 @@ mod tests {
                         source: src.to_string_lossy().into(),
                         option: format!("{ext}:high"),
                     };
-                    convert(&job, d.path(), "photo", &AtomicBool::new(false)).unwrap();
+                    let made = convert(&job, d.path(), "photo", &AtomicBool::new(false));
+                    #[cfg(not(windows))]
+                    if made.as_ref().is_err_and(|e| e == OLD_FFMPEG) && !has_avif() {
+                        continue;
+                    }
+                    made.unwrap();
                     let img = open_picture(&file).expect(ext).to_rgb8();
                     let mid = img.get_pixel(img.width() / 2, img.height() / 2).0;
                     assert!(mid[2] > 180 && mid[0] < 60, "{ext} {mid:?}");
