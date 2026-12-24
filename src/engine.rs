@@ -1421,6 +1421,16 @@ pub fn trim(file: &Path, start: f64, end: f64) -> Result<PathBuf> {
     publish(&out, folder)
 }
 
+/// Names of devices, which Windows reserves with any extension.
+pub fn reserved(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or("").trim().to_uppercase();
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ["COM", "LPT"].iter().any(|port| {
+            let mut rest = base.strip_prefix(port).unwrap_or("").chars();
+            rest.next().is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)) && rest.next().is_none()
+        })
+}
+
 pub fn rename_entry(folder: &Path, entry: &Entry, name: &str, cache: &Path) -> Result<PathBuf> {
     let ext = entry
         .path
@@ -1432,25 +1442,13 @@ pub fn rename_entry(folder: &Path, entry: &Entry, name: &str, cache: &Path) -> R
         Some((s, x)) if x.eq_ignore_ascii_case(ext) => s,
         _ => name,
     };
-    let base = stem
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_uppercase();
     if stem.is_empty()
         || stem.ends_with(['.', ' '])
         || stem
             .chars()
             .any(|c| c.is_control() || r#"<>:"/\|?*"#.contains(c))
         || stem.encode_utf16().count() + 1 + ext.len() > 255
-        || matches!(
-            base.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        )
-        || (base.len() == 4
-            && (base.starts_with("COM") || base.starts_with("LPT"))
-            && base.as_bytes()[3].is_ascii_digit())
+        || reserved(stem)
     {
         return Err("invalidName".into());
     }

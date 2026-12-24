@@ -14,9 +14,13 @@ const LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const PAGE: &str = include_str!("../ui/phone.html");
 
 fn safe_name(name: &str) -> String {
-    let mut new: String = name
+    // A cut extension would leave a file that nothing opens.
+    let dot = name.rfind('.').filter(|i| name[*i..].chars().count() <= 17);
+    let (stem, ext) = name.split_at(dot.unwrap_or(name.len()));
+    let mut new: String = stem
         .chars()
-        .take(120)
+        .take(120 - ext.chars().count())
+        .chain(ext.chars())
         .map(|c| {
             if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
                 '_'
@@ -29,17 +33,7 @@ fn safe_name(name: &str) -> String {
     if new.is_empty() {
         return "file".into();
     }
-    let base = new
-        .split('.')
-        .next()
-        .unwrap()
-        .trim_end()
-        .to_ascii_uppercase();
-    if matches!(
-        base.as_str(),
-        "CON" | "AUX" | "NUL" | "PRN" | "CONIN$" | "CONOUT$"
-    ) || (base.starts_with("COM") || base.starts_with("LPT")) && base.chars().count() == 4
-    {
+    if engine::reserved(&new) {
         new.insert(0, '_');
     }
     let lower = new.to_ascii_lowercase();
@@ -1155,6 +1149,13 @@ mod tests {
         assert!(request(s, "GET", "file/0", &[]).starts_with(b"HTTP/1.1 404"));
         assert_eq!(root.path().read_dir().unwrap().count(), 0);
         assert_eq!(safe_name("NUL.txt"), "_NUL.txt");
+        assert_eq!(safe_name("com1.jpg"), "_com1.jpg");
+        assert_eq!(safe_name("Comp.jpg"), "Comp.jpg");
+        // A long name is cut before the extension.
+        let long = safe_name(&format!("{}.jpg", "ž".repeat(200)));
+        assert_eq!((long.chars().count(), long.ends_with("ž.jpg")), (120, true));
+        assert_eq!(safe_name(&"a".repeat(200)).len(), 120);
+        assert_eq!(safe_name(&format!("{}.lnk", "a".repeat(200))).len(), 129);
         assert_eq!(safe_name("A:stream"), "A_stream");
         assert_eq!(safe_name("test.lnk"), "test.lnk.download");
     }
