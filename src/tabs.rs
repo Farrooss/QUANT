@@ -180,7 +180,7 @@ impl App {
     /// Offers the first extra tab. Later the strip has the same button.
     pub(super) fn tab_button(&mut self, ui: &mut Ui, r: Rect) {
         let hint = tr(self.p.en, "Otevřít další nástroj · Ctrl+T", "Open another tool · Ctrl+T");
-        if plus(ui, r, hint, false) {
+        if plus(ui, r, "header-new-tab", hint, false) {
             self.new_tab();
         }
     }
@@ -287,7 +287,7 @@ impl App {
         }
         let at = Rect::from_min_size(r.min + vec2(step * n as f32, 0.), Vec2::splat(h));
         let hint = tr(en, "Otevřít další nástroj · Ctrl+T", "Open another tool · Ctrl+T");
-        if plus(ui, at, hint, self.tabs.adding) {
+        if plus(ui, at, "strip-new-tab", hint, self.tabs.adding) {
             if self.tabs.adding {
                 self.tabs.adding = false;
             } else {
@@ -309,9 +309,9 @@ impl App {
         }
     }
 }
-fn plus(ui: &mut Ui, r: Rect, hint: &str, on: bool) -> bool {
+fn plus(ui: &mut Ui, r: Rect, id: &str, hint: &str, on: bool) -> bool {
     let res = ui
-        .interact(r, Id::new("new-tool-tab"), Sense::click())
+        .interact(r, Id::new(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     res.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, hint));
     controls::tooltip(&res, hint);

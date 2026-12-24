@@ -1188,6 +1188,39 @@ fn tool_tabs_keep_their_own_work() {
 }
 
 #[test]
+fn header_plus_opens_a_second_tab() {
+    use eframe::egui::Event;
+    let mut a = mock();
+    a.p.free_size = false;
+    a.p.compact = false;
+    a.open_tool(0);
+    let frame = |a: &mut App, events| {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(980., 660.))),
+            events,
+            ..Default::default()
+        };
+        let _ = a.a.ctx.clone().run(input, |ctx| a.draw(ctx));
+    };
+    frame(&mut a, vec![]);
+    let plus = a.a.ctx.read_response(Id::new("header-new-tab")).unwrap();
+    let pos = plus.rect.center();
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    frame(&mut a, vec![Event::PointerMoved(pos)]);
+    frame(&mut a, vec![button(true)]);
+    frame(&mut a, vec![button(false)]);
+    assert_eq!(a.page, "tools");
+    assert!(a.tabs.adding);
+    a.open_tool(1);
+    assert_eq!(a.tabs.tools(), [0, 1]);
+}
+
+#[test]
 fn library_refresh_respects_active_file_and_fullscreen() {
     let tmp = tempfile::tempdir().unwrap();
     let first = tmp.path().join("first.mp4");
