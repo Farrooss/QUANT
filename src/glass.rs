@@ -1,9 +1,12 @@
 //! Liquid glass: a frosted backdrop behind the window.
 //!
 //! `SetWindowCompositionAttribute` with the acrylic policy blurs the desktop
-//! behind the window. It works on Windows 10 and 11, on undecorated windows,
-//! and it can change at any time, so the switch needs no restart.
+//! behind the window. It works on Windows 10 and 11, on undecorated windows.
+//! With transparency effects off, Windows draws the plain tint instead.
 use windows_sys::Win32::Foundation::HWND;
+
+/// The window was created as transparent.
+pub static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[repr(C)]
 struct AccentPolicy {
@@ -26,7 +29,7 @@ const ACCENT_DISABLED: i32 = 0;
 const ACCENT_ENABLE_BLURBEHIND: i32 = 3;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND: i32 = 4;
 /// Dark tint, then the app draws its own background over it.
-const TINT: u32 = 0xB40B0B0E;
+pub const TINT: u32 = 0x400E0B0B;
 
 type SetComposition = unsafe extern "system" fn(HWND, *mut CompositionData) -> i32;
 

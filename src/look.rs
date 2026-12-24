@@ -51,8 +51,10 @@ impl Settings {
 }
 pub fn apply(ctx: &Context, s: &Settings, hwnd: isize) {
     layout::set_accent(s.accent);
-    layout::set_glass(s.glass);
-    glass::attach(hwnd, s.glass);
+    // Only a window created as transparent can show the backdrop.
+    let on = s.glass && glass::READY.load(SeqCst);
+    layout::set_glass(on);
+    glass::attach(hwnd, on);
     let time = if system_motion() {
         layout::MOTION * s.motion.min(300) as f32 / 100.
     } else {
@@ -260,8 +262,8 @@ impl App {
             &mut glass,
             t("Liquid glass", "Liquid glass"),
             t(
-                "Průsvitné pozadí s rozmazaným sklem. Změna je vidět hned.",
-                "A see-through background with frosted glass. The change shows at once.",
+                "Průsvitné pozadí s rozmazaným sklem. Zapne se po restartu QUANT. Potřebuje zapnuté efekty průhlednosti ve Windows.",
+                "A see-through background with frosted glass. It turns on after you restart QUANT. Needs transparency effects in Windows.",
             ),
             false,
         ) {

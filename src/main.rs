@@ -749,6 +749,9 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn clear_color(&self, _: &eframe::egui::Visuals) -> [f32; 4] {
+        if layout::glass() { [0.; 4] } else { layout::BG.to_normalized_gamma_f32() }
+    }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         eframe::SMOOTH.store(false, SeqCst);
         self.events();
@@ -977,13 +980,12 @@ fn main() -> eframe::Result {
     }
     p.folder = system::shell_path(&p.folder);
     let (min, max) = resize::limits(p.compact, p.free_size);
+    glass::READY.store(p.look.glass, SeqCst);
     let mut viewport = ViewportBuilder::default()
         .with_title(title)
         .with_visible(!autostart_launch() || hello_launch(&p))
         .with_icon(logo())
-        // The window is always transparent, so the liquid glass switch can
-        // work at any time without a restart.
-        .with_transparent(true)
+        .with_transparent(p.look.glass)
         .with_decorations(false)
         .with_resizable(true)
         .with_maximize_button(!p.compact || p.free_size)

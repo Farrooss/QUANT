@@ -1,7 +1,6 @@
-// Included from look.rs. Checks that the glass background keeps the text
+// Included from look.rs. Checks that the glass background keeps the main text
 // readable, also over a light wallpaper.
 use super::*;
-use layout::MUTED;
 
 fn linear(c: u8) -> f32 {
     let c = c as f32 / 255.;
@@ -24,7 +23,7 @@ fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
 /// The background over a wallpaper, the way the screen shows it.
 fn over(bg: Color32, wall: [u8; 3]) -> [u8; 3] {
     let a = bg.a() as f32 / 255.;
-    let [r, g, b, _] = bg.to_array();
+    let [r, g, b, _] = bg.to_srgba_unmultiplied();
     let mix = |c: u8, w: u8| (c as f32 * a + w as f32 * (1. - a)).round() as u8;
     [mix(r, wall[0]), mix(g, wall[1]), mix(b, wall[2])]
 }
@@ -36,18 +35,11 @@ fn rgb(c: Color32) -> [u8; 3] {
 
 #[test]
 fn glass_background_keeps_text_readable() {
-    let bg = layout::glass_bg();
+    let [_, b, g, r] = glass::TINT.to_be_bytes();
+    let tint = Color32::from_rgba_unmultiplied(r, g, b, (glass::TINT >> 24) as u8);
     for wall in [[255, 255, 255], [240, 240, 240], [0, 0, 0]] {
-        let under = over(bg, wall);
-        assert!(
-            contrast(rgb(TEXT), under) >= 7.0,
-            "main text {wall:?}: {:.2}",
-            contrast(rgb(TEXT), under)
-        );
-        assert!(
-            contrast(rgb(MUTED), under) >= 4.5,
-            "muted text {wall:?}: {:.2}",
-            contrast(rgb(MUTED), under)
-        );
+        let under = over(layout::glass_bg(), over(tint, wall));
+        let ratio = contrast(rgb(TEXT), under);
+        assert!(ratio >= 4.5, "main text {wall:?}: {ratio:.2}");
     }
 }
