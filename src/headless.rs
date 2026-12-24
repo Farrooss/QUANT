@@ -224,6 +224,7 @@ fn preview() {
             ("profiles", 0),
             ("report", 0),
             ("library", 0),
+            ("selected", 0),
             ("confirm", 0),
             ("rename", 0),
             ("player", 0),
@@ -504,7 +505,7 @@ fn preview() {
             a.preview = None;
             a.files = Default::default();
             a.notice.clear();
-            if matches!(name, "library" | "confirm" | "rename" | "player" | "notice") {
+            if matches!(name, "library" | "selected" | "confirm" | "rename" | "player" | "notice") {
                 a.page = "library".into();
                 if name == "confirm" {
                     a.delete = Some(0)
@@ -519,6 +520,10 @@ fn preview() {
                     a.notice = record::message(a.p.en, "missing")
                 }
                 a.lib = ["Clip 001.mp4","Long example of a clip filename to test truncation and spacing 2026-12-12 21-45.mp4"].into_iter().map(|name|engine::Entry { name:name.into(),path:Default::default(),size:15728640,modified:1797246000000,kind:"video"}).collect();
+                if name == "selected" {
+                    a.lib[1].path = "b.mp4".into();
+                    a.files.picked.insert(a.lib[1].path.clone());
+                }
                 if name == "library" {
                     a.lib[0].kind = "clip";
                     a.files.sample_video(&ctx, &a.lib);
@@ -1097,6 +1102,112 @@ fn library_refresh_respects_active_file_and_fullscreen() {
     click(&mut a, pos2(5., 105.));
     assert!(a.preview.is_none());
     assert!(first.exists() && next.exists());
+}
+
+#[test]
+fn library_selection_follows_files() {
+    use eframe::egui::Event as E;
+    for small in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        for (i, name) in ["d", "c", "b", "a"].iter().enumerate() {
+            let file = fs::File::create(tmp.path().join(format!("{name}.mp4"))).unwrap();
+            file.set_len(i as u64 + 1).unwrap();
+            let time = std::time::SystemTime::now() - Duration::from_secs(60 * i as u64);
+            file.set_modified(time).unwrap();
+        }
+        let mut a = mock();
+        a.p.free_size = false;
+        a.p.compact = small;
+        a.p.folder = tmp.path().to_owned();
+        a.go("library");
+        // Tall enough to show all four files.
+        let size = if small { vec2(560., 760.) } else { vec2(980., 760.) };
+        let frame = |a: &mut App, modifiers: Modifiers, events: Vec<E>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                modifiers,
+                events,
+                predicted_dt: 0.1,
+                ..Default::default()
+            };
+            a.a.ctx.clone().run(input, |ctx| a.draw(ctx))
+        };
+        let find = |out: &FullOutput, text: &str| {
+            out.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == text => Some(t.pos + t.galley.size() / 2.),
+                _ => None,
+            })
+        };
+        let click = |a: &mut App, text: &str, modifiers: Modifiers| {
+            let out = frame(a, modifiers, vec![]);
+            let pos = find(&out, text).unwrap_or_else(|| panic!("no {text}"));
+            for pressed in [true, false] {
+                let button = PointerButton::Primary;
+                let press = E::PointerButton { pos, button, pressed, modifiers };
+                frame(a, modifiers, vec![E::PointerMoved(pos), press]);
+            }
+        };
+        let names = |a: &App| {
+            let mut list: Vec<String> = a.files.picked.iter()
+                .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+                .collect();
+            list.sort();
+            list.concat()
+        };
+        frame(&mut a, Modifiers::NONE, vec![]);
+        // Newest first: d c b a.
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        click(&mut a, "c.mp4", ctrl);
+        assert_eq!(names(&a), "c");
+        click(&mut a, "a.mp4", Modifiers::SHIFT);
+        assert_eq!(names(&a), "abc");
+        click(&mut a, "b.mp4", Modifiers::NONE);
+        assert_eq!(names(&a), "ac");
+        assert!(a.preview.is_none());
+        // A different order and a reload keep the same files.
+        a.files.sort_by("name");
+        a.library_load();
+        frame(&mut a, Modifiers::NONE, vec![]);
+        assert_eq!(names(&a), "ac");
+        // From b, the last clicked file: a b c d.
+        click(&mut a, "d.mp4", Modifiers::SHIFT);
+        assert_eq!(names(&a), "bcd");
+        let key = |key, modifiers| E::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        frame(&mut a, Modifiers::NONE, vec![key(Key::Escape, Modifiers::NONE)]);
+        assert_eq!((names(&a).as_str(), a.page.as_str()), ("", "library"));
+        frame(&mut a, ctrl, vec![key(Key::A, ctrl)]);
+        assert_eq!(names(&a), "abcd");
+        // Files hidden by the search are not part of the action.
+        a.files.query = "a".into();
+        let out = frame(&mut a, Modifiers::NONE, vec![]);
+        let bar = if small { "Vybráno: 1" } else { "Vybráno: 1  ·  4.0 B" };
+        assert!(find(&out, bar).is_some());
+        a.files.query.clear();
+        click(&mut a, "d.mp4", Modifiers::NONE);
+        let out = frame(&mut a, Modifiers::NONE, vec![]);
+        let bar = if small { "Vybráno: 3" } else { "Vybráno: 3  ·  9.0 B" };
+        let bar = find(&out, bar).expect("selection bar");
+        let right = size.x - if small { 14. } else { 28. } - 6.;
+        let bin = pos2(right - if small { 48. } else { 57. }, bar.y);
+        for pressed in [true, false] {
+            let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+            let press = E::PointerButton { pos: bin, button, pressed, modifiers };
+            frame(&mut a, modifiers, vec![E::PointerMoved(bin), press]);
+        }
+        let out = frame(&mut a, Modifiers::NONE, vec![]);
+        assert!(find(&out, "Přesunout 3 soubory do koše?").is_some());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 4);
+        click(&mut a, "Do koše", Modifiers::NONE);
+        let now = Instant::now();
+        while a.files.pending && now.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(20));
+            a.events();
+        }
+        frame(&mut a, Modifiers::NONE, vec![]);
+        assert_eq!(a.lib.len(), 1, "{}", a.notice);
+        assert_eq!(a.lib[0].name, "d.mp4");
+        assert!(a.files.picked.is_empty());
+    }
 }
 
 #[test]

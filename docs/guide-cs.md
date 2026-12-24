@@ -211,6 +211,8 @@ Náhledy obrázků a videí se načítají postupně. První nabídka filtruje k
 
 **Otevřít složku** otevře nastavený výstup. Ikona složky v řádku označí příslušný soubor v Průzkumníku. Tužka změní název a zachová příponu. Šipka nahoru zkopíruje soubor do schránky Windows. Vlož ho přes Ctrl+V do aplikace podporující přílohy. QUANT sám nic neodesílá. Koš vyžaduje potvrzení.
 
+Více souborů vybereš zaškrtnutím na náhledu nebo přes Ctrl + kliknutí. Shift + kliknutí vybere rozsah, Ctrl+A všechny zobrazené soubory a Esc výběr zruší. Lišta dole pak vybrané soubory najednou zkopíruje, exportuje do zvolené složky nebo přesune do koše. Export stávající soubory nepřepíše.
+
 Kliknutím na náhled nebo název otevřeš přehrávač. Mezerník přepíná přehrávání, šipky posouvají čas o 5 sekund, F11 přepíná celou obrazovku a Esc se vrací zpět. Nůžky otevřou nastavení výřezu. Nový výřez se uloží jako samostatný soubor.
 
 Zkratka pro klip funguje i s přidrženým Shiftem nebo Ctrl. Při změně režimu monitoru se snímání obnoví a historie se začne plnit znovu. Chráněný obsah a některé hry v exkluzivním režimu nemusí Windows zpřístupnit. V takovém případě zkus hru v bezrámečkovém okně.

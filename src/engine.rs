@@ -1340,6 +1340,69 @@ pub fn trash_entry(
     }
     Ok(())
 }
+/// Copies files into another folder. An existing file is never replaced, the copy
+/// gets a number instead. Returns the finished copies and the first error.
+pub fn export(files: &[PathBuf], folder: &Path, cancel: &AtomicBool) -> (Vec<PathBuf>, String) {
+    let mut done = vec![];
+    for file in files {
+        match export_file(file, folder, cancel) {
+            Ok(path) => done.push(path),
+            Err(e) => return (done, e),
+        }
+    }
+    (done, String::new())
+}
+fn export_file(file: &Path, folder: &Path, cancel: &AtomicBool) -> Result<PathBuf> {
+    use std::io::Write;
+    let stem = file.file_stem().ok_or("missing")?.to_string_lossy();
+    let ext = file.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut input = fs::File::open(file).map_err(|_| "missing")?;
+    // A copy that was cut off must not look like a finished file.
+    let mut part = tempfile::Builder::new()
+        .prefix(".quant-")
+        .suffix(".part")
+        .tempfile_in(folder)
+        .map_err(err)?;
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        check(cancel)?;
+        match input.read(&mut buffer).map_err(err)? {
+            0 => break,
+            n => part.write_all(&buffer[..n]).map_err(err)?,
+        }
+    }
+    if let Ok(time) = input.metadata().and_then(|m| m.modified()) {
+        let _ = part.as_file().set_modified(time);
+    }
+    for n in 1.. {
+        let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") };
+        let path = folder.join(name);
+        match part.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if path.exists() => part = e.file,
+            Err(e) => return Err(err(e.error)),
+        }
+    }
+    unreachable!()
+}
+#[test]
+fn export_keeps_existing_files() {
+    let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let file = from.path().join("Clip 1.mp4");
+    fs::write(&file, b"new").unwrap();
+    fs::write(to.path().join("Clip 1.mp4"), b"old").unwrap();
+    let files = [file.clone(), file.clone()];
+    let (done, error) = export(&files, to.path(), &AtomicBool::new(false));
+    assert_eq!(error, "");
+    assert_eq!(done, [to.path().join("Clip 1 (2).mp4"), to.path().join("Clip 1 (3).mp4")]);
+    assert_eq!(fs::read(to.path().join("Clip 1.mp4")).unwrap(), b"old");
+    assert_eq!(fs::read(&done[0]).unwrap(), b"new");
+    let time = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+    assert_eq!(time(&done[0]), time(&file));
+    let (done, error) = export(&files, to.path(), &AtomicBool::new(true));
+    assert!(done.is_empty() && error == "Zrušeno");
+    assert_eq!(fs::read_dir(to.path()).unwrap().count(), 3);
+}
 fn thumbnail_path(file: &Path, cache: &Path) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
     let meta = fs::metadata(file).map_err(err)?;
